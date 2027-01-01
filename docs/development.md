@@ -11,6 +11,7 @@ How to build and test the engine. The benchmark has its own page, [benchmark.md]
 - `tools`: the drawing tools and the selection tools of LibreSprite (lines, ellipses, polygons, brushes, flood fill, inks), pixel for pixel.
 - `script`: runs a JavaScript script on QuickJS. The objects are those of LibreSprite's script API.
 - `view`, `show`: the larger picture, the text grid and the documentation that an agent gets.
+- `access`, `paths`: the folders that a script can use, and the paths of a script on each system.
 - `mcp` (in the binary): the MCP server.
 
 ## MCP server
@@ -36,7 +37,7 @@ cargo build --release && uv run --no-project --with 'mcp<2' python tests/mcp_cli
 - `tests/tools_libresprite.rs`: random tool and selection calls from a seed, 40 scripts of 60 calls, run in the LibreSprite MCP server's wrapper and in the engine; and the calls of a drawing kit. More seeds: `PIXEL_ENGINE_SEEDS=1-3000 cargo test --release --test tools_libresprite -- --ignored`.
 - `tests/script_errors.rs`: one test for each error case.
 - `tests/cli_and_mcp.rs`: the command line, the MCP server over its input and output, and each script of the documentation. One test reads the members of each engine object from the engine itself: the reference must have each member, and each `object.member` in the tool descriptions, the guide, the reference and the examples must be a real member.
-- `tests/access.rs`: the limit of `--allow`: each file call outside and inside the folders, `..`, links, a wrong folder, and the command line. `tests/cli_and_mcp.rs` has the same limit through the MCP server.
+- `tests/access.rs`: the limit of `--allow`: each file call outside and inside the folders, `..`, links, the many names of a file on Windows, a wrong folder, and the command line. `tests/cli_and_mcp.rs` has the same limit through the MCP server.
 - `tests/libresprite.rs`, `tests/formats.rs`: the file formats.
 - `tests/licences.rs`: each package of `Cargo.lock` that a build uses has a licence that is compatible with GPLv2. It reads `cargo metadata --offline`, so the packages must be on disk (a build puts them there).
 - `tests/notices.rs`: `THIRD-PARTY-NOTICES.md` is the same as a new one made from `cargo metadata` and the package sources. It lists the packages that a normal build links on any platform (no build scripts, no procedural macros), uses the MIT licence where a package offers it, and checks that each text is the text of its licence. It needs each package of `Cargo.lock` on disk (`cargo fetch --locked`).
@@ -66,6 +67,21 @@ docker run --rm --platform linux/amd64 -v "$PWD":/src:ro -v /tmp/pe-target:/out 
 - A cloud session ran the engine on 2026-12-08: a cloud container, Linux x86-64, rustc 1.97.0, commit `7904b4e`. `cargo build --release` took 50 s. `cargo test --release` gave 87 passed, 0 failed, 1 ignored. A Python MCP client on `pixel-engine mcp --allow <scratch>` got the three tools, a saved sprite with its picture from `run_script`, a picture from `view_sprite`, the error for a missing folder, the error for a path outside the folder with no file written, and text from `get_docs`.
 - So the engine builds with Rust 1.97.0 as well as 1.100.
 - The binaries are in `dist/`, which is not in the repository.
+
+## Windows
+
+The engine builds with the MSVC toolchain (`x86_64-pc-windows-msvc`). CI builds and tests it on Windows Server 2025, the same system that makes the release binary. The tests that compare with LibreSprite print "skipped" there and pass.
+
+Windows gives one file many names, and the folder limit must see through each of them. `src/paths.rs` turns the path of a script into the one path that Windows opens, before the check and before the use. These cases have tests in `src/paths.rs`, `src/access.rs` and `tests/access.rs`:
+
+- `\` and `/`, a drive letter in either case, `\\?\C:\...`, `..`, dots and spaces at the end of a name, and junctions.
+- A path with a drive and no separator (`C:a.png`) is an error. It is what `'C:\a.png'` becomes in a JavaScript string, and Windows would read it from the current folder of the drive.
+- A path on another computer (`\\server\share`) is refused before the engine looks for it, unless an allowed folder is on that share. To look for it, Windows would sign in to that computer as the user.
+- Device names (`NUL`, `COM1`, `\\.\`) and a `:` in a file name are errors.
+
+The engine prints Windows paths with `/`, so that a path from a result can go into the next script as it is. `.gitattributes` keeps LF line ends in a checkout on Windows, because the binary contains the documentation.
+
+The binary links to the Microsoft C++ runtime as a DLL and does not contain it. See [release.md](release.md) for the reason.
 
 ## Limits of a file that the engine reads
 

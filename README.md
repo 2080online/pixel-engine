@@ -22,27 +22,53 @@ In our [benchmark](docs/benchmark.md) of 25 art tasks, Claude Haiku 5.5 passed 7
 
 ## Install
 
-Each [release](https://github.com/2080online/pixel-engine/releases/latest) has a ready-made binary for macOS on Apple silicon and for Linux on arm64 and x86-64. Download the archive for your system in a terminal, unpack it and put the binary somewhere on your `PATH`. On a Mac:
+Each [release](https://github.com/2080online/pixel-engine/releases/latest) has a ready-made binary for macOS on Apple silicon, for Linux on arm64 and x86-64, and for 64-bit Windows 10 and 11. Download the archive for your system in a terminal, unpack it and put the binary somewhere on your `PATH`.
+
+### macOS
 
 ```bash
-curl -LO https://github.com/2080online/pixel-engine/releases/download/v0.1.0/pixel-engine-0.1.0-aarch64-apple-darwin.tar.gz
-tar -xzf pixel-engine-0.1.0-aarch64-apple-darwin.tar.gz
+curl -LO https://github.com/2080online/pixel-engine/releases/download/v0.1.1/pixel-engine-0.1.1-aarch64-apple-darwin.tar.gz
+tar -xzf pixel-engine-0.1.1-aarch64-apple-darwin.tar.gz
 sudo mkdir -p /usr/local/bin
-sudo cp pixel-engine-0.1.0-aarch64-apple-darwin/pixel-engine /usr/local/bin/
+sudo cp pixel-engine-0.1.1-aarch64-apple-darwin/pixel-engine /usr/local/bin/
 pixel-engine --version
 ```
-
-On Linux the archive name ends in `aarch64-unknown-linux-gnu` or `x86_64-unknown-linux-gnu`, and the binary needs glibc 2.35 or newer. `SHA256SUMS` on the release page has the checksum of each archive.
 
 The macOS binary is not notarised by Apple. A download with `curl` runs as it is. If you download the archive with a web browser, macOS marks it and refuses to run the binary, so remove the mark once after you unpack it:
 
 ```bash
-xattr -d com.apple.quarantine pixel-engine-0.1.0-aarch64-apple-darwin/pixel-engine
+xattr -d com.apple.quarantine pixel-engine-0.1.1-aarch64-apple-darwin/pixel-engine
 ```
+
+### Linux
+
+The steps are the same as on a Mac. The archive name ends in `aarch64-unknown-linux-gnu` or `x86_64-unknown-linux-gnu`, and the binary needs glibc 2.35 or newer.
+
+### Windows
+
+In PowerShell:
+
+```powershell
+curl.exe -LO https://github.com/2080online/pixel-engine/releases/download/v0.1.1/pixel-engine-0.1.1-x86_64-pc-windows-msvc.zip
+Expand-Archive pixel-engine-0.1.1-x86_64-pc-windows-msvc.zip -DestinationPath .
+.\pixel-engine-0.1.1-x86_64-pc-windows-msvc\pixel-engine.exe --version
+```
+
+Move `pixel-engine.exe` to a folder you want to keep it in, then add that folder to your `PATH` or use the full path of the program.
+
+The Windows binary is not signed. If you download the archive with a web browser, Windows marks it and may warn you when you run the program. Remove the mark before you unpack the archive:
+
+```powershell
+Unblock-File pixel-engine-0.1.1-x86_64-pc-windows-msvc.zip
+```
+
+The program uses the Microsoft Visual C++ runtime, which most PCs already have. If Windows says that `VCRUNTIME140.dll` is missing, install the x64 runtime from [Microsoft's download page](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
+
+`SHA256SUMS` on the release page has the checksum of each archive.
 
 ### Build from source
 
-You need a recent stable Rust toolchain:
+You need a recent stable Rust toolchain. On Windows, Rust also needs the C++ build tools of Visual Studio, and its installer offers them.
 
 ```bash
 git clone https://github.com/2080online/pixel-engine
@@ -50,7 +76,7 @@ cd pixel-engine
 cargo build --release
 ```
 
-The binary is `target/release/pixel-engine`. It builds and passes its tests on macOS (arm64) and Linux (arm64 and x86-64).
+The binary is `target/release/pixel-engine`, or `pixel-engine.exe` on Windows. It builds and passes its tests on macOS (arm64), Linux (arm64 and x86-64) and Windows (x86-64).
 
 ## Quick start
 
@@ -79,6 +105,8 @@ Run it, then look at the result:
 pixel-engine run gem.js --allow /full/path/to/art --view /full/path/to/art/views
 pixel-engine view /full/path/to/art/gem.png --out /full/path/to/art/gem-big.png
 ```
+
+On Windows, write paths with forward slashes, such as `C:/art/gem.png`. In a JavaScript string a backslash starts an escape, so `'C:\new'` is not the path it looks like.
 
 `run` prints what the script printed and one line for each sprite it saved. `--view` also writes an enlarged picture of each saved sprite into that folder.
 
@@ -109,6 +137,8 @@ In a client that takes a JSON configuration:
 }
 ```
 
+On Windows the command is the path of the program, such as `C:/tools/pixel-engine.exe`, and the folder is a path such as `C:/art`.
+
 The server offers three tools:
 
 | Tool | What it does |
@@ -127,7 +157,7 @@ If you are an AI agent reading this to learn the tool, these are the facts that 
 - Every run starts empty. No sprite is open at the start and nothing stays open afterwards.
 - Open a file with `app.open(path)` or make one with `command.NewFile({width, height})`. Both return the sprite.
 - Save before the script ends, with `sprite.save()` or `sprite.saveAs(path)`. Only saved sprites come back as pictures.
-- Give every path in full. The server accepts absolute paths only, and only inside its allowed folders.
+- Give every path in full. The server accepts absolute paths only, and only inside its allowed folders. On Windows, write a path as `C:/art/potion.png`.
 - All sprites are RGB with alpha. A colour is one number from `app.pixelColor.rgba(red, green, blue, alpha)`.
 - Tool positions are sprite positions. After a tool call the cel's image shrinks to its visible pixels, so read `cel.x` and `cel.y` again before you use image positions.
 - A selection limits the drawing tools. It does not limit `putPixel`.
@@ -276,7 +306,7 @@ cargo test
 
 The test suite covers the file formats, the script API, every error case, the command line, the MCP server, the folder limit and the file readers against damaged input.
 
-- [docs/development.md](docs/development.md): the source layout, the tests, the comparison tests against LibreSprite and the Linux builds.
+- [docs/development.md](docs/development.md): the source layout, the tests, the comparison tests against LibreSprite, and the Linux and Windows builds.
 - [docs/libresprite-compatibility.md](docs/libresprite-compatibility.md): what the engine shares with LibreSprite's script API and where it differs.
 - [docs/benchmark.md](docs/benchmark.md): the agent benchmark and its results.
 - [docs/release.md](docs/release.md): the release steps.

@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "libresprite": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "${BENCH_LIBRESPRITE_MCP}",
+        "libresprite-mcp"
+      ],
+      "env": {
+        "LIBRESPRITE_MCP_BIN": "${BENCH_LIBRESPRITE_BIN}"
+      }
+    }
+  }
+}

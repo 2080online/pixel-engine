@@ -1,0 +1,19 @@
+[package]
+name = "pixel-engine"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-only"
+description = "A 2D pixel art engine for AI agents: a script engine, a command line and an MCP server."
+
+[[bin]]
+name = "pixel-engine"
+path = "src/main.rs"
+
+[dependencies]
+flate2 = "1.1.11"
+png = "0.18.1"
+# The script language: QuickJS-NG. Its API changes between versions, so the version is exact.
+rquickjs = { version = "=0.15.0", features = ["array-buffer"] }
+# The MCP server is in `src/mcp.rs`, with `serde_json` only. The Rust MCP SDK (`rmcp`) has the Apache-2.0
+# licence, which is not compatible with GPLv2.
+serde_json = "1"

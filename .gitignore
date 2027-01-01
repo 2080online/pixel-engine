@@ -1,0 +1,18 @@
+# Rust build output
+target/
+# Binaries for other systems: each is made again by the commands in the README.
+dist/
+
+# Python
+__pycache__/
+.venv/
+
+# Benchmark runs: the bulk and the derived files stay out. The result rows (results.jsonl) stay in.
+.claude/hillclimb/**/traces/
+.claude/hillclimb/**/raw/
+.claude/hillclimb/**/trajectory/
+.claude/hillclimb/**/report.html
+.claude/hillclimb/**/state.json
+# Trial runs and the proofs of the checker: each is made again by one command.
+.claude/hillclimb/pilot-*/
+.claude/hillclimb/art-tool-selftest-*/

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "pixel-engine": {
+      "command": "${BENCH_PIXEL_ENGINE_BIN}",
+      "args": ["mcp", "--allow-all"]
+    }
+  }
+}

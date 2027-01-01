@@ -1,0 +1,83 @@
+# The checks of each push to main and each pull request: the format once, then clippy, the build and the
+# tests on macOS arm64, Linux arm64 and Linux x86-64. The tests that need the LibreSprite binary print
+# "skipped" and pass, because the runners do not have it.
+#
+# Each action is pinned to a commit. The comment after it names the version.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+jobs:
+  format:
+    name: Format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable, 2026-11-15
+        with:
+          toolchain: stable
+          components: rustfmt
+      - run: cargo fmt --check
+
+  test:
+    name: Test (${{ matrix.name }})
+    needs: format
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            os: macos-15
+          - name: Linux arm64
+            os: ubuntu-24.04-arm
+          - name: Linux x86-64
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable, 2026-11-15
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Versions
+        run: rustc --version && cargo --version
+      - name: Clippy
+        run: cargo clippy --release --all-targets --locked -- -D warnings
+      - name: Build
+        run: cargo build --release --locked
+      # tests/licences.rs runs `cargo metadata --offline`, which needs each package of Cargo.lock, for each
+      # platform. A build downloads only what it compiles: serde_core names serde_derive under cfg(any()).
+      - name: Each package of Cargo.lock
+        run: cargo fetch --locked
+      - name: Tests
+        run: cargo test --release --locked
+      - name: The MCP server with the Python MCP client
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet 'mcp<2'
+          "$RUNNER_TEMP/venv/bin/python" tests/mcp_client.py target/release/pixel-engine

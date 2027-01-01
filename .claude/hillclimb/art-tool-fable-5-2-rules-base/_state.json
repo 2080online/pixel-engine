@@ -1,0 +1,37 @@
+{
+ "harness": "f87dda19e3f6",
+ "metrics": [
+  {
+   "id": "pass",
+   "label": "Pass",
+   "kind": "binary"
+  }
+ ],
+ "perf_fields": [
+  {
+   "id": "turns",
+   "label": "Turns"
+  },
+  {
+   "id": "tool_calls",
+   "label": "Tool calls"
+  },
+  {
+   "id": "tool_errors",
+   "label": "Tool errors"
+  },
+  {
+   "id": "tool_input_chars",
+   "label": "Input chars"
+  },
+  {
+   "id": "latency_s",
+   "label": "Time",
+   "unit": "s"
+  },
+  {
+   "id": "cost_usd",
+   "label": "Cost"
+  }
+ ]
+}

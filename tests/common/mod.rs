@@ -10,6 +10,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use pixel_engine::paths::shown;
 use pixel_engine::sprite::{LAYER_EDITABLE, LAYER_VISIBLE};
 use pixel_engine::{AniDir, Cel, CelContent, Frame, Image, Layer, Sprite, Tag, UserData};
 
@@ -175,8 +176,9 @@ pub fn scratch(name: &str) -> PathBuf {
     ));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
-    // LibreSprite prints and compares real paths: on macOS the temp folder is behind a link.
-    folder.canonicalize().unwrap()
+    // LibreSprite prints and compares real paths: on macOS the temp folder is behind a link. On Windows the
+    // path has `/`, as the engine prints it, so that a test can put it into a script.
+    PathBuf::from(shown(&folder.canonicalize().unwrap()))
 }
 
 /// The LibreSprite binary for the tests that compare the engine with it: the path in

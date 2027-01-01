@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use pixel_engine::access::Access;
+use pixel_engine::paths;
 use pixel_engine::script::{RunOptions, run};
 use pixel_engine::show::{docs, saved_sprites, view_file};
 
@@ -191,15 +192,15 @@ fn command_run(args: &[String]) -> ExitCode {
         if let (Some(folder), Some(png)) = (folder, shown.png) {
             let target = folder.join(format!("view-{}.png", index + 1));
             match std::fs::create_dir_all(folder).and_then(|()| std::fs::write(&target, png)) {
-                Ok(()) => text.push_str(&format!(" Picture: {}", target.display())),
-                Err(error) => problem = Some(format!("cannot write {}: {error}", target.display())),
+                Ok(()) => text.push_str(&format!(" Picture: {}", paths::shown(&target))),
+                Err(error) => problem = Some(format!("cannot write {}: {error}", paths::shown(&target))),
             }
         }
         if let (Some(folder), Some((caption, png))) = (folder, shown.change) {
             let target = folder.join(format!("view-{}-change.png", index + 1));
             match std::fs::write(&target, png) {
-                Ok(()) => text.push_str(&format!("\n{caption} Picture: {}", target.display())),
-                Err(error) => problem = Some(format!("cannot write {}: {error}", target.display())),
+                Ok(()) => text.push_str(&format!("\n{caption} Picture: {}", paths::shown(&target))),
+                Err(error) => problem = Some(format!("cannot write {}: {error}", paths::shown(&target))),
             }
         }
         text.push('\n');
@@ -244,9 +245,9 @@ fn command_view(args: &[String]) -> ExitCode {
     };
     for (name, png) in names.iter().zip(&view.images) {
         if let Err(error) = std::fs::write(name, png) {
-            return failure(format!("pixel-engine: cannot write {}: {error}", name.display()));
+            return failure(format!("pixel-engine: cannot write {}: {error}", paths::shown(name)));
         }
-        println!("Picture: {}", name.display());
+        println!("Picture: {}", paths::shown(name));
     }
     ExitCode::SUCCESS
 }

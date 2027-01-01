@@ -7,22 +7,33 @@ mod common;
 use std::time::Duration;
 
 use common::scratch;
+use pixel_engine::paths::shown;
 use pixel_engine::script::{Run, RunOptions, run};
 
+/// The tests write a full path as `/tmp/x` or `/nonexistent/x`. On Windows a full path starts with a drive.
+fn of_the_system(text: &str) -> String {
+    if cfg!(windows) {
+        text.replace("/tmp/", "C:/tmp/").replace("/nonexistent", "C:/nonexistent")
+    } else {
+        text.to_string()
+    }
+}
+
 fn go(script: &str) -> Run {
-    run(script, &RunOptions::default())
+    run(&of_the_system(script), &RunOptions::default())
 }
 
 /// The error of a script must be at this line and have this text. Returns the run for more checks.
 fn fails_at(script: &str, line: usize, cause: &str) -> Run {
     let result = go(script);
+    let (script, cause) = (of_the_system(script), of_the_system(cause));
     let error = result
         .error
         .clone()
         .unwrap_or_else(|| panic!("no error for:\n{script}\noutput: {}", result.output));
     let start = format!("Error at line {line}, column ");
     assert!(error.starts_with(&start), "wrong place for:\n{script}\n{error}");
-    assert!(error.contains(cause), "wrong cause for:\n{script}\n{error}\nwanted: {cause}");
+    assert!(error.contains(&cause), "wrong cause for:\n{script}\n{error}\nwanted: {cause}");
     let source = script.lines().nth(line - 1).unwrap().trim_end();
     assert!(
         error.ends_with(&format!("\n  {line} | {source}")),
@@ -379,7 +390,7 @@ fn a_file_that_cannot_open_is_an_error() {
         1,
         &format!(
             "app.open: cannot read \"{}\": the file or its folder does not exist",
-            missing.display()
+            shown(&missing)
         ),
     );
     fails_at(
@@ -387,7 +398,7 @@ fn a_file_that_cannot_open_is_an_error() {
         1,
         "is not a PNG file and not an .ase file. The engine opens these two types.",
     );
-    fails_at(&format!("app.open({:?});", cut), 1, &format!("app.open: \"{}\": ", cut.display()));
+    fails_at(&format!("app.open({:?});", cut), 1, &format!("app.open: \"{}\": ", shown(&cut)));
     fails_at("app.open('art.ase');", 1, "\"art.ase\" is a relative path. Give an absolute path");
     fails_at("app.open('');", 1, "app.open: the path is empty");
     let _ = std::fs::remove_dir_all(folder);

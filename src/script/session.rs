@@ -16,6 +16,7 @@ use std::sync::Arc;
 use crate::ase;
 use crate::flatten::flatten_file;
 use crate::image::{Image, Rgba};
+use crate::paths::{self, shown};
 use crate::png_io;
 use crate::sprite::{Cel, CelContent, LAYER_BACKGROUND, LAYER_EDITABLE, LAYER_LOCK_MOVE, LAYER_VISIBLE, Layer, Sprite};
 use crate::tools::{self, Brush, Canvas, FloodSource, InkProc, MaskBuilder, Painter, Pt, Rect, Shape, Sink};
@@ -905,22 +906,7 @@ impl Session {
     // --- Paths ----------------------------------------------------------------------------------------
 
     pub fn resolve(&self, call: &str, path: &str) -> Res<PathBuf> {
-        if path.is_empty() {
-            return Err(format!("{call}: the path is empty"));
-        }
-        let given = Path::new(path);
-        let full = if given.is_absolute() {
-            given.to_path_buf()
-        } else {
-            match &self.base_dir {
-                Some(base) => base.join(given),
-                None => {
-                    return Err(format!(
-                        "{call}: \"{path}\" is a relative path. Give an absolute path: this server has no folder of its own."
-                    ));
-                }
-            }
-        };
+        let full = paths::full(call, path, self.base_dir.as_deref())?;
         self.access.check(call, &full)?;
         Ok(full)
     }
@@ -1020,11 +1006,11 @@ impl Session {
     pub fn open(&mut self, path: &str) -> Res<u32> {
         let full = self.resolve("app.open", path)?;
         let sprite = read_sprite_file("app.open", &full)?;
-        let shown = full.display().to_string();
+        let name = shown(&full);
         for warning in &sprite.warnings {
-            self.notes.push(format!("{shown}: {warning}"));
+            self.notes.push(format!("{name}: {warning}"));
         }
-        self.add(sprite, shown, true)
+        self.add(sprite, name, true)
     }
 
     /// `background`: 0 is transparent, 1 is white, 2 is black.
@@ -1936,13 +1922,13 @@ impl Session {
             "" => {
                 return Err(format!(
                     "{call}: \"{}\" has no file type. End the name with .png or .ase.",
-                    full.display()
+                    shown(&full)
                 ));
             }
             other => {
                 return Err(format!(
                     "{call}: the engine writes .png and .ase files, and \"{}\" is a .{other} file",
-                    full.display()
+                    shown(&full)
                 ));
             }
         }
@@ -1962,10 +1948,10 @@ impl Session {
             }
         }
         for (name, bytes) in &files {
-            std::fs::write(name, bytes).map_err(|e| format!("{call}: cannot write \"{}\": {}", name.display(), io_cause(&e)))?;
+            std::fs::write(name, bytes).map_err(|e| format!("{call}: cannot write \"{}\": {}", shown(name), io_cause(&e)))?;
         }
-        let first = files[0].0.display().to_string();
-        let written: Vec<String> = files.iter().map(|(name, _)| name.display().to_string()).collect();
+        let first = shown(&files[0].0);
+        let written: Vec<String> = files.iter().map(|(name, _)| shown(name)).collect();
         if !copy {
             // The sprite now belongs to this file. For a sequence, that is its first file, as in LibreSprite.
             let doc = self.doc_mut(id)?;
@@ -2010,7 +1996,7 @@ impl Session {
 
 /// Reads a PNG file or an `.ase` file as a sprite. The content says which type the file has, not the name.
 pub fn read_sprite_file(call: &str, path: &Path) -> Res<Sprite> {
-    let shown = path.display();
+    let shown = shown(path);
     let bytes = std::fs::read(path).map_err(|e| format!("{call}: cannot read \"{shown}\": {}", io_cause(&e)))?;
     if bytes.starts_with(b"\x89PNG") {
         let (image, has_alpha) = png_io::read_png_alpha(&bytes).map_err(|e| format!("{call}: \"{shown}\": {e}"))?;
@@ -2057,12 +2043,7 @@ mod tests {
 
     #[test]
     fn sequence_names_follow_the_number_at_the_end() {
-        let names = |path: &str, frames| -> Vec<String> {
-            sequence_names(Path::new(path), frames)
-                .iter()
-                .map(|p| p.display().to_string())
-                .collect()
-        };
+        let names = |path: &str, frames| -> Vec<String> { sequence_names(Path::new(path), frames).iter().map(|p| shown(p)).collect() };
         assert_eq!(names("/a/walk.png", 2), ["/a/walk1.png", "/a/walk2.png"]);
         assert_eq!(names("/a/walk_08.png", 3), ["/a/walk_08.png", "/a/walk_09.png", "/a/walk_10.png"]);
         assert_eq!(names("/a/c099.png", 2), ["/a/c099.png", "/a/c100.png"]);

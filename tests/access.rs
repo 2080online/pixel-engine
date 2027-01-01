@@ -58,7 +58,10 @@ fn each_file_call_is_refused_outside_the_folders_and_works_inside() {
         ),
         // A folder with the same start of its name is another folder.
         format!("await fs.writeFile('{i}-more/d.txt', 'd')"),
-        "await fs.readFile('/etc/hosts')".to_string(),
+        format!(
+            "await fs.readFile('{}')",
+            if cfg!(windows) { "C:/Windows/win.ini" } else { "/etc/hosts" }
+        ),
     ];
     for call in &refused {
         let text = attempt(call, &options);
@@ -106,7 +109,9 @@ fn a_link_does_not_lead_out_of_the_folders() {
     let outside = scratch("access-link-out");
     std::fs::write(outside.join("secret.txt"), "secret").unwrap();
     std::fs::write(inside.join("real.txt"), "real").unwrap();
+    std::fs::create_dir(outside.join("deep")).unwrap();
     symlink(&outside, inside.join("door")).unwrap();
+    symlink(outside.join("deep"), inside.join("deep-door")).unwrap();
     symlink(outside.join("secret.txt"), inside.join("file-link")).unwrap();
     symlink(outside.join("not-there.png"), inside.join("to-nothing.png")).unwrap();
     symlink(inside.join("real.txt"), inside.join("near")).unwrap();
@@ -121,12 +126,21 @@ fn a_link_does_not_lead_out_of_the_folders() {
         format!("await fs.writeFile('{i}/file-link', 'changed')"),
         // A link to a file that does not exist: a write would make the file outside.
         format!("sprite.saveAs('{i}/to-nothing.png')"),
+        // `..` after a link is the folder above the place that the link leads to.
+        format!("await fs.readFile('{i}/deep-door/../secret.txt')"),
+        format!("await fs.writeFile('{i}/deep-door/../new.txt', 'n')"),
+        format!("await fs.readFile('{i}/deep-door/none/../../secret.txt')"),
     ] {
         let text = attempt(&call, &options);
         assert!(text.contains("is outside the folders of this server"), "{call}\n{text}");
     }
     assert_eq!(std::fs::read_to_string(outside.join("secret.txt")).unwrap(), "secret");
-    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1, "a refused call wrote a file");
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 2, "a refused call wrote a file");
+    assert_eq!(
+        std::fs::read_dir(outside.join("deep")).unwrap().count(),
+        0,
+        "a refused call wrote a file"
+    );
     // A link that stays inside works.
     assert_eq!(attempt(&format!("await fs.readFile('{i}/near')"), &options), "ok");
 
@@ -140,6 +154,96 @@ fn a_link_does_not_lead_out_of_the_folders() {
         "ok"
     );
     for folder in [inside, outside, through] {
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}
+
+/// One file has many names on Windows. Each name is checked at the place that Windows opens.
+#[cfg(windows)]
+#[test]
+fn a_windows_path_is_checked_at_the_place_that_windows_opens() {
+    let inside = scratch("access-windows-in");
+    let outside = scratch("access-windows-out");
+    std::fs::write(inside.join("note.txt"), "note").unwrap();
+    std::fs::write(outside.join("note.txt"), "secret").unwrap();
+    // A junction is a link to a folder that each user can make.
+    let output = Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(inside.join("door").display().to_string().replace('/', "\\"))
+        .arg(outside.display().to_string().replace('/', "\\"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        std::fs::read_to_string(inside.join("door/note.txt")).unwrap(),
+        "secret",
+        "{output:?}"
+    );
+    let options = RunOptions {
+        base_dir: Some(inside.clone()),
+        ..limited(&[&inside])
+    };
+    let (i, x) = (inside.display().to_string(), outside.display().to_string());
+    let name = outside.file_name().unwrap().to_str().unwrap();
+    // The path with `\`, as a script writes it.
+    let back = |path: &str| path.replace('/', r"\\");
+
+    for path in [
+        "note.txt".to_string(),
+        format!("{i}/note.txt"),
+        back(&format!("{i}/note.txt")),
+        i.to_uppercase() + "/NOTE.TXT",
+        format!(r"\\\\?\\{}", back(&format!("{i}/note.txt"))),
+        format!("{i}/new/../note.txt"),
+        // Windows removes `..` before it follows a link.
+        format!("{i}/door/../note.txt"),
+        // Windows removes dots and spaces at the end of a name.
+        format!("{i}/note.txt. "),
+    ] {
+        let script = format!("console.log(await fs.readFile('{path}'));");
+        let result = run(&script, &options);
+        assert_eq!((result.output.as_str(), result.error), ("note\n", None), "{path}");
+    }
+    for (path, cause) in [
+        (format!("{x}/note.txt"), "is outside the folders of this server"),
+        (back(&format!("{x}/note.txt")), "is outside the folders of this server"),
+        (format!("../{name}/note.txt"), "is outside the folders of this server"),
+        (back(&format!("{i}/../{name}/note.txt")), "is outside the folders of this server"),
+        (format!("{i}/door/note.txt"), "is outside the folders of this server"),
+        (format!("{i}/door/new/note.txt"), "is outside the folders of this server"),
+        (
+            format!(r"\\\\?\\{}", back(&format!("{x}/note.txt"))),
+            "is outside the folders of this server",
+        ),
+        ("/Windows/win.ini".to_string(), "is outside the folders of this server"),
+        (
+            "//localhost/C$/Windows/win.ini".to_string(),
+            "is outside the folders of this server",
+        ),
+        (
+            r"\\\\?\\UNC\\localhost\\C$\\Windows\\win.ini".to_string(),
+            "is outside the folders of this server",
+        ),
+        (format!(r"C:..\\{name}\\note.txt"), "has no / after the drive"),
+        ("//./C:/Windows/win.ini".to_string(), "is the name of a device"),
+        (format!("{i}/note.txt:more"), "has a : in a name"),
+    ] {
+        for call in [format!("await fs.readFile('{path}')"), format!("await fs.writeFile('{path}', 'n')")] {
+            let text = attempt(&call, &options);
+            assert!(text.contains(cause), "{call}\n{text}");
+        }
+    }
+    assert_eq!(std::fs::read_to_string(outside.join("note.txt")).unwrap(), "secret");
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 1, "a refused call wrote a file");
+
+    // A path that the engine gives works in the next call, and it has no `\`.
+    let script = format!(
+        "const a = await fs.stat('{}'); console.log(a.path); await fs.stat(a.path);",
+        back(&format!("{i}/note.txt"))
+    );
+    let result = run(&script, &options);
+    assert_eq!((result.output, result.error), (format!("{i}/note.txt\n"), None));
+    for folder in [inside, outside] {
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

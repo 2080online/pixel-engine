@@ -6,6 +6,7 @@
 //! [`script`] runs a JavaScript script on that model, with the calls of LibreSprite's script API.
 //! [`tools`] has LibreSprite's drawing tools and selection tools, with the same pixels.
 //! [`access`] limits the folders that a script can read and write.
+//! [`paths`] reads a path of a script and shows a path, on Windows too.
 //! [`check`] proves that a file keeps a set of rules, with no agent and no person.
 //! [`view`] makes the larger picture and the text grid that show a sprite to an agent.
 //! [`show`] has what the command line and the MCP server give back: pictures, file views and documentation.
@@ -17,6 +18,7 @@ pub mod check;
 pub mod error;
 pub mod flatten;
 pub mod image;
+pub mod paths;
 pub mod png_io;
 pub mod script;
 pub mod show;

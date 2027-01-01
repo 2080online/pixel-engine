@@ -1,0 +1,5 @@
+# Each text file has LF line ends on each system: the binary contains the documentation and the prelude, and
+# the tests compare files byte by byte.
+* text=auto eol=lf
+*.png binary
+*.gif binary

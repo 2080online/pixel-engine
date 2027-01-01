@@ -5,6 +5,7 @@ use std::path::Path;
 
 use crate::flatten::flatten_file;
 use crate::image::Image;
+use crate::paths::shown;
 use crate::png_io::write_png;
 use crate::script::session::{MAX_VIEW_FRAMES, Saved, read_sprite_file};
 use crate::view::{MAX_SCALE, MAX_SIDE, auto_scale, enlarge};
@@ -216,7 +217,7 @@ pub struct FileView {
 /// `frame`: one frame, from 0. `None`: each frame (the first [`MAX_VIEW_FRAMES`]). `scale`: the size of one
 /// sprite pixel, from 1 to [`MAX_SCALE`]. `None`: a size that is easy to see.
 pub fn view_file(path: &Path, frame: Option<i64>, scale: Option<i64>) -> Result<FileView, String> {
-    let shown = path.display();
+    let shown = shown(path);
     if !path.is_file() {
         return Err(format!("view: no file at {shown}"));
     }

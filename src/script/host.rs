@@ -17,6 +17,7 @@ use rquickjs::{Array, Ctx, Exception, Function, IntoJs, Object, Type, TypedArray
 
 use super::session::{InkKind, PaintJob, PaintTool, Res, SelectJob, SelectKind, SelectMode, Selection, Session};
 use crate::base64;
+use crate::paths::shown;
 use crate::tools::{Brush, BrushType, Pt};
 use crate::view::{GridArea, grid_text};
 
@@ -121,7 +122,7 @@ fn seconds(meta: &std::fs::Metadata) -> f64 {
 fn make_parent(call: &str, path: &Path) -> Res<()> {
     match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => {
-            std::fs::create_dir_all(parent).map_err(|e| format!("{call}: cannot make the folder \"{}\": {}", parent.display(), io_text(&e)))
+            std::fs::create_dir_all(parent).map_err(|e| format!("{call}: cannot make the folder \"{}\": {}", shown(parent), io_text(&e)))
         }
         _ => Ok(()),
     }
@@ -129,7 +130,7 @@ fn make_parent(call: &str, path: &Path) -> Res<()> {
 
 fn write_file(call: &str, path: &Path, bytes: &[u8]) -> Res<f64> {
     make_parent(call, path)?;
-    std::fs::write(path, bytes).map_err(|e| format!("{call}: cannot write \"{}\": {}", path.display(), io_text(&e)))?;
+    std::fs::write(path, bytes).map_err(|e| format!("{call}: cannot write \"{}\": {}", shown(path), io_text(&e)))?;
     Ok(bytes.len() as f64)
 }
 
@@ -484,7 +485,7 @@ pub fn natives<'js>(ctx: &Ctx<'js>, session: &Shared) -> rquickjs::Result<Object
         let full = js(&c, s.borrow().resolve("fs.readFile", &path))?;
         let bytes = js(
             &c,
-            std::fs::read(&full).map_err(|e| format!("fs.readFile: cannot read \"{}\": {}", full.display(), io_text(&e))),
+            std::fs::read(&full).map_err(|e| format!("fs.readFile: cannot read \"{}\": {}", shown(&full), io_text(&e))),
         )?;
         match encoding {
             1 => TypedArray::<u8>::new(c.clone(), bytes)?.into_js(&c),
@@ -521,10 +522,10 @@ pub fn natives<'js>(ctx: &Ctx<'js>, session: &Shared) -> rquickjs::Result<Object
         let full = js(&c, s.borrow().resolve("fs.stat", &path))?;
         let meta = js(
             &c,
-            std::fs::metadata(&full).map_err(|e| format!("fs.stat: \"{}\": {}", full.display(), io_text(&e))),
+            std::fs::metadata(&full).map_err(|e| format!("fs.stat: \"{}\": {}", shown(&full), io_text(&e))),
         )?;
         let entry = Object::new(c.clone())?;
-        entry.set("path", full.display().to_string())?;
+        entry.set("path", shown(&full))?;
         entry.set("lastModified", seconds(&meta))?;
         entry.set("size", if meta.is_file() { meta.len() as f64 } else { 0.0 })?;
         entry.set("isDirectory", meta.is_dir())?;
@@ -539,7 +540,7 @@ pub fn natives<'js>(ctx: &Ctx<'js>, session: &Shared) -> rquickjs::Result<Object
             } else {
                 io_text(&e)
             };
-            format!("fs.listDir: \"{}\": {cause}", full.display())
+            format!("fs.listDir: \"{}\": {cause}", shown(&full))
         });
         let mut entries: Vec<_> = js(&c, read)?.filter_map(|entry| entry.ok()).collect();
         // A fixed order: the system gives the names in no order.
@@ -567,7 +568,7 @@ pub fn natives<'js>(ctx: &Ctx<'js>, session: &Shared) -> rquickjs::Result<Object
         let target = js(&c, s.borrow().resolve("fs.copyFile", &to))?;
         let bytes = js(
             &c,
-            std::fs::read(&source).map_err(|e| format!("fs.copyFile: cannot read \"{}\": {}", source.display(), io_text(&e))),
+            std::fs::read(&source).map_err(|e| format!("fs.copyFile: cannot read \"{}\": {}", shown(&source), io_text(&e))),
         )?;
         if !append {
             return js(&c, write_file("fs.copyFile", &target, &bytes));
@@ -578,7 +579,7 @@ pub fn natives<'js>(ctx: &Ctx<'js>, session: &Shared) -> rquickjs::Result<Object
             .append(true)
             .open(&target)
             .and_then(|mut file| std::io::Write::write_all(&mut file, &bytes))
-            .map_err(|e| format!("fs.copyFile: cannot write \"{}\": {}", target.display(), io_text(&e)));
+            .map_err(|e| format!("fs.copyFile: cannot write \"{}\": {}", shown(&target), io_text(&e)));
         js(&c, added)?;
         Ok(bytes.len() as f64)
     });
@@ -591,11 +592,11 @@ pub fn natives<'js>(ctx: &Ctx<'js>, session: &Shared) -> rquickjs::Result<Object
         };
         js(
             &c,
-            removed.map_err(|e| format!("fs.deleteFile: cannot delete \"{}\": {}", full.display(), io_text(&e))),
+            removed.map_err(|e| format!("fs.deleteFile: cannot delete \"{}\": {}", shown(&full), io_text(&e))),
         )?;
         let entry = Object::new(c.clone())?;
         entry.set("deleted", true)?;
-        entry.set("path", full.display().to_string())?;
+        entry.set("path", shown(&full))?;
         Ok(entry)
     });
 

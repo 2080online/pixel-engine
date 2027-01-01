@@ -22,6 +22,7 @@ use std::time::Duration;
 
 use pixel_engine::access::Access;
 use pixel_engine::base64;
+use pixel_engine::paths;
 use pixel_engine::script::{RunOptions, run};
 use pixel_engine::show::{docs, saved_sprites, view_file};
 use serde_json::{Map, Value, json};
@@ -247,14 +248,14 @@ impl Engine {
     fn view_sprite(&self, args: &Arguments) -> Result<Value, String> {
         let path = args.required_string("path", "the absolute path of a PNG file or an .ase file")?;
         let (frame, scale) = (args.integer("frame")?, args.integer("scale")?);
-        let file = Path::new(&path);
-        if !file.is_absolute() {
+        if !Path::new(&path).is_absolute() {
             return Err(format!(
                 "view_sprite: \"{path}\" is not an absolute path. Give the full path of the file."
             ));
         }
-        self.access.check("view_sprite", file)?;
-        let view = view_file(file, frame, scale).map_err(|error| error.replacen("view: ", "view_sprite: ", 1))?;
+        let file = paths::full("view_sprite", &path, None)?;
+        self.access.check("view_sprite", &file)?;
+        let view = view_file(&file, frame, scale).map_err(|error| error.replacen("view: ", "view_sprite: ", 1))?;
         let mut blocks = vec![text(view.summary)];
         blocks.extend(view.images.iter().map(|png| image(png)));
         Ok(outcome(blocks, false))

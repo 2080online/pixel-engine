@@ -1,4 +1,9 @@
-# pixel-engine
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.png">
+    <img alt="pixel-engine" src="docs/images/logo-light.png" width="564">
+  </picture>
+</h1>
 
 ![A pixel art lighthouse at sunset, shown in five build stages from silhouette to finished art](docs/images/hero.png)
 

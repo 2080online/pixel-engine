@@ -22,7 +22,27 @@ In our [benchmark](docs/benchmark.md) of 25 art tasks, Claude Haiku 5.5 passed 7
 
 ## Install
 
-Build from source with a recent stable Rust toolchain:
+Each [release](https://github.com/2080online/pixel-engine/releases/latest) has a ready-made binary for macOS on Apple silicon and for Linux on arm64 and x86-64. Download the archive for your system in a terminal, unpack it and put the binary somewhere on your `PATH`. On a Mac:
+
+```bash
+curl -LO https://github.com/2080online/pixel-engine/releases/download/v0.1.0/pixel-engine-0.1.0-aarch64-apple-darwin.tar.gz
+tar -xzf pixel-engine-0.1.0-aarch64-apple-darwin.tar.gz
+sudo mkdir -p /usr/local/bin
+sudo cp pixel-engine-0.1.0-aarch64-apple-darwin/pixel-engine /usr/local/bin/
+pixel-engine --version
+```
+
+On Linux the archive name ends in `aarch64-unknown-linux-gnu` or `x86_64-unknown-linux-gnu`, and the binary needs glibc 2.35 or newer. `SHA256SUMS` on the release page has the checksum of each archive.
+
+The macOS binary is not notarised by Apple. A download with `curl` runs as it is. If you download the archive with a web browser, macOS marks it and refuses to run the binary, so remove the mark once after you unpack it:
+
+```bash
+xattr -d com.apple.quarantine pixel-engine-0.1.0-aarch64-apple-darwin/pixel-engine
+```
+
+### Build from source
+
+You need a recent stable Rust toolchain:
 
 ```bash
 git clone https://github.com/2080online/pixel-engine

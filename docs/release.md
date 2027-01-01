@@ -10,9 +10,13 @@ pixel-engine is GPL-2.0-only. Section 3 of the licence lets a binary go out only
 
 ## Steps
 
-Run each step in the release repository, on a clean tree. `X.Y.Z` is the version in `Cargo.toml`.
+`X.Y.Z` is the version in `Cargo.toml`. Do steps 1 to 3 by hand in the release repository, on a clean tree, then push the tag. The push starts the workflow `.github/workflows/release.yml`, which does steps 4 to 8 on GitHub's runners and makes a draft release with each file. Read the draft, test a binary from it, correct the notes if needed and publish it (steps 9 and 10).
 
-1. Check the state: `git status` is clean, `Cargo.toml` has `version = "X.Y.Z"`, CI is green on the commit.
+To test a commit before its tag, start the workflow by hand ("Run workflow" on its page). That run makes and proves each file and makes no release.
+
+The commands of steps 4 to 8 are here so that a release can also be made with no workflow, and so that a reader can see what the workflow does.
+
+1. Check the state: `git status` is clean, `Cargo.toml` has `version = "X.Y.Z"`, the download commands in the README's "Install" section name `X.Y.Z`, CI is green on the commit.
 2. Update the notices: `PIXEL_ENGINE_WRITE_NOTICES=1 cargo test --release --locked --test notices`, then `cargo test --release --locked`. Commit a change, if there is one.
 3. Tag the commit: `git tag -a vX.Y.Z -m "pixel-engine X.Y.Z"`. Each binary of the release is built from this tag, and from nothing else.
 4. Make the source archive from the tag, with the packages. The `tar` options are GNU tar; on macOS use `gtar` (Homebrew `gnu-tar`). They make the archive the same on each run:
@@ -29,7 +33,7 @@ Run each step in the release repository, on a clean tree. `X.Y.Z` is the version
    ```
 
 5. Prove the archive: unpack it in an empty folder, then `cargo build --release --locked --offline` and `cargo test --release --locked --offline`. Both must pass with no network.
-6. Build each binary from the tag (`cargo build --release --locked`): macOS arm64, and Linux arm64 and x86-64 in the `rust:1.100-bookworm` containers (see [development.md](development.md), section "Linux").
+6. Build each binary from the tag (`cargo build --release --locked`): macOS arm64, and Linux arm64 and x86-64 in the `rust:1.100-bookworm` containers (see [development.md](development.md), section "Linux"). The macOS binary is not signed with a Developer ID and is not notarised, so the README tells a user how to download it.
 7. Pack each binary with `LICENSE`, `NOTICE.md` and `THIRD-PARTY-NOTICES.md` from the tag: `pixel-engine-X.Y.Z-<target>.tar.gz`.
 8. Write `SHA256SUMS` for each archive: `shasum -a 256 pixel-engine-X.Y.Z-* > SHA256SUMS`.
 9. Publish one GitHub release for the tag `vX.Y.Z`, with each binary archive, the source archive and `SHA256SUMS`. The notes of the release name the tag and its commit, and say: "The corresponding source of these binaries is `pixel-engine-X.Y.Z-src.tar.gz` on this page."
@@ -39,7 +43,7 @@ GitHub adds its own "Source code" archives to each release. They have no `vendor
 
 ## Open questions
 
-These need a person with open-source licensing experience before the first release.
+A person with open-source licensing experience has not yet confirmed these two points. The first release went out on the safe reading of each, and the steps change if an answer requires it.
 
 1. Must the source archive hold the source of the Rust packages (step 4), or is a reference to their public source enough? Step 4 holds them, which is the safe reading.
 2. Is section 3(a) with the same download page enough, with no written offer (section 3(b))?

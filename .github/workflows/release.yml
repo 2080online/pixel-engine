@@ -1,0 +1,194 @@
+# A release: the source archive with its packages, a binary archive for macOS arm64, Linux arm64 and
+# Linux x86-64, and SHA256SUMS. The steps are those of docs/release.md.
+#
+# A push of a tag vX.Y.Z makes a draft release with each file. A person reads the draft and publishes it.
+# A manual run makes and proves each file and makes no release: use it to test a commit before its tag.
+#
+# Each action is pinned to a commit. The comment after it names the version.
+
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The Rust version of each build, and of the Linux container image.
+  RUST_VERSION: '1.100'
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  source:
+    name: Source archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable, 2026-11-15
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - name: The version, and the tag that must agree with it
+        id: version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::The tag is $GITHUB_REF_NAME, but Cargo.toml has version $version."
+              exit 1
+            fi
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
+      # docs/release.md, step 4.
+      - name: Make the source archive with the packages
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          stamp="$(git log -1 --format=%cI)"
+          git worktree add "$RUNNER_TEMP/pe-src" "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/pe-src"
+          mkdir -p .cargo
+          cargo vendor --locked vendor > .cargo/config.toml
+          mkdir -p "$RUNNER_TEMP/out"
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="$stamp" \
+              --transform "s,^\.,pixel-engine-$VERSION," --exclude=./.git \
+              -czf "$RUNNER_TEMP/out/pixel-engine-$VERSION-src.tar.gz" .
+      # docs/release.md, step 5. CARGO_HOME is an empty folder, so no package comes from a download or a cache.
+      - name: Prove the archive with no network
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir "$RUNNER_TEMP/proof" "$RUNNER_TEMP/cargo-home"
+          tar -xzf "$RUNNER_TEMP/out/pixel-engine-$VERSION-src.tar.gz" -C "$RUNNER_TEMP/proof"
+          cd "$RUNNER_TEMP/proof/pixel-engine-$VERSION"
+          export CARGO_HOME="$RUNNER_TEMP/cargo-home"
+          cargo build --release --locked --offline
+          cargo test --release --locked --offline
+      - name: Write the notes of the release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          pixel-engine $VERSION, built from the tag \`v$VERSION\` (commit \`$GITHUB_SHA\`).
+
+          | File | System |
+          | --- | --- |
+          | \`pixel-engine-$VERSION-aarch64-apple-darwin.tar.gz\` | macOS, Apple silicon |
+          | \`pixel-engine-$VERSION-aarch64-unknown-linux-gnu.tar.gz\` | Linux arm64, glibc 2.35 or newer |
+          | \`pixel-engine-$VERSION-x86_64-unknown-linux-gnu.tar.gz\` | Linux x86-64, glibc 2.35 or newer |
+
+          The install steps are in the [README](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/README.md#install). The macOS binary is not notarised by Apple, so follow the download command there.
+
+          The corresponding source of these binaries is \`pixel-engine-$VERSION-src.tar.gz\` on this page. The "Source code" archives that GitHub adds do not hold the Rust packages.
+          EOF
+      - name: Make the draft release with the source archive
+        if: steps.version.outputs.publish == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "v$VERSION" --draft --verify-tag --title "pixel-engine $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/out/pixel-engine-$VERSION-src.tar.gz"
+
+  binary:
+    name: Binary (${{ matrix.name }})
+    needs: source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            os: macos-15
+            target: aarch64-apple-darwin
+          - name: Linux arm64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - name: Linux x86-64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable, 2026-11-15
+        if: runner.os == 'macOS'
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --release --locked
+          mkdir -p "$RUNNER_TEMP/target/release"
+          cp target/release/pixel-engine "$RUNNER_TEMP/target/release/"
+      # The Debian 12 image gives a binary that needs glibc 2.35 or newer (docs/development.md). The runner's own system has a
+      # newer glibc, and a binary built on it does not start on an older system.
+      - name: Build (Linux, in the Debian 12 image)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$RUNNER_TEMP/target"
+          docker run --rm -v "$PWD":/src:ro -v "$RUNNER_TEMP/target":/out -e CARGO_TARGET_DIR=/out -w /src \
+              "rust:$RUST_VERSION-bookworm" cargo build --release --locked
+      - name: The binary starts and has the version of the release
+        run: |
+          file "$RUNNER_TEMP/target/release/pixel-engine"
+          "$RUNNER_TEMP/target/release/pixel-engine" --version | tee "$RUNNER_TEMP/version.txt"
+          grep -F "$VERSION" "$RUNNER_TEMP/version.txt"
+      # docs/release.md, step 7.
+      - name: Pack the binary with the licence and the notices
+        run: |
+          name="pixel-engine-$VERSION-$TARGET"
+          mkdir -p "$RUNNER_TEMP/pack/$name"
+          cp "$RUNNER_TEMP/target/release/pixel-engine" LICENSE NOTICE.md THIRD-PARTY-NOTICES.md "$RUNNER_TEMP/pack/$name/"
+          tar -czf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP/pack" "$name"
+          tar -tzf "$RUNNER_TEMP/$name.tar.gz"
+      - name: Add the archive to the draft release
+        if: needs.source.outputs.publish == 'true'
+        run: gh release upload "v$VERSION" "$RUNNER_TEMP/pixel-engine-$VERSION-$TARGET.tar.gz"
+
+  checksums:
+    name: SHA256SUMS
+    needs: [source, binary]
+    if: needs.source.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.source.outputs.version }}
+    steps:
+      # docs/release.md, step 8. The draft must have the source archive and the three binary archives.
+      - name: Write SHA256SUMS from the files of the draft release
+        run: |
+          mkdir files && cd files
+          gh release download "v$VERSION" --pattern "pixel-engine-$VERSION-*"
+          test "$(ls | wc -l)" -eq 4
+          sha256sum pixel-engine-"$VERSION"-* | tee SHA256SUMS
+          gh release upload "v$VERSION" SHA256SUMS

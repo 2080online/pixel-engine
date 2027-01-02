@@ -283,7 +283,9 @@ fn the_ase_reader_survives_mutations() {
                 for frame in 0..sprite.frames.len() as u16 {
                     let _ = flatten(&sprite, frame);
                 }
-                read_ase(&write_ase(&sprite).unwrap()).unwrap();
+                let bytes = write_ase(&sprite).unwrap();
+                let again = read_ase(&bytes).unwrap();
+                assert!(write_ase(&again).unwrap() == bytes, "a second save gives another file");
             });
         }
     }

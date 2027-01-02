@@ -763,6 +763,79 @@ fn a_cel_that_changes_its_size_loses_the_exact_bounds_of_the_old_one() {
     assert_eq!(extra(&drawn), None);
 }
 
+/// Found by the fuzz run of 2027-01-02: linked cels have one position, so the save refused a sprite in which a
+/// script moved only one of them.
+#[test]
+fn a_move_of_a_linked_cel_moves_each_cel_that_shows_its_picture() {
+    let link = |to: u16| (0x2005, body().u16(&[0, 0, 0]).u8(&[255]).u16(&[1, 0]).zeros(5).u16(&[to]).0);
+    let bytes = file(
+        &INDEXED,
+        &[
+            vec![palette(&COLORS), layer("ink", 0, 0, 3, None), cel(0, 0, 0, 0, (4, 3), &PIXELS)],
+            vec![link(0)],
+            vec![cel(0, 0, 0, 0, (4, 3), &PIXELS)],
+            vec![link(0)],
+        ],
+    );
+    for (moved, want) in [
+        (0, [(2, 1), (2, 1), (0, 0), (2, 1)]),
+        (3, [(2, 1), (2, 1), (0, 0), (2, 1)]),
+        (2, [(0, 0), (0, 0), (2, 1), (0, 0)]),
+    ] {
+        let after = edited(
+            &bytes,
+            &format!("const cel = sprite.layer(0).cel({moved}); cel.x = 2; cel.setPosition(2, 1);"),
+        );
+        let sprite = read_ase(&after).unwrap();
+        let places: Vec<(i16, i16)> = sprite.layers[0].cels.values().map(|cel| (cel.x, cel.y)).collect();
+        assert_eq!(places, want, "a move of the cel at frame {moved}");
+    }
+}
+
+/// Found by the fuzz run of 2027-01-02: the undo of a new frame changed a slice key with the largest frame number.
+#[test]
+fn an_undo_of_a_new_frame_puts_each_slice_key_back() {
+    let bytes = file(
+        &INDEXED,
+        &[vec![
+            palette(&COLORS),
+            layer("ink", 0, 0, 3, None),
+            slice("door", &[(0, [0, 0, 2, 2]), (1, [1, 1, 2, 2]), (-1, [1, 0, 1, 1])]),
+            cel(0, 0, 0, 0, (4, 3), &PIXELS),
+        ]],
+    );
+    let same = edited(&bytes, "");
+    let undone = edited(&bytes, "command.NewFrame(); command.NewFrame(); command.Undo(); command.Undo();");
+    assert!(undone == same);
+}
+
+/// Found by the fuzz run of 2027-01-02: a frame with no duration got 0 ms, and another number after the next save.
+/// LibreSprite gives it 1 ms.
+#[test]
+fn a_frame_with_no_duration_gets_one_millisecond() {
+    let mut bytes = indexed();
+    bytes[18..20].fill(0); // the speed in the header
+    bytes[136..138].fill(0); // the duration of the first frame
+    let sprite = read_ase(&bytes).unwrap();
+    assert_eq!(sprite.frames[0].duration_ms, 1);
+}
+
+/// Found by the fuzz run of 2027-01-02: such a chunk moved to the frame before.
+#[test]
+fn an_unknown_chunk_at_the_start_of_a_frame_stays_in_that_frame() {
+    let unknown: Chunk = (0x2099, vec![1, 2, 3]);
+    let bytes = file(
+        &INDEXED,
+        &[
+            vec![palette(&COLORS), layer("ink", 0, 0, 3, None), cel(0, 0, 0, 0, (4, 3), &PIXELS)],
+            vec![unknown.clone(), cel(0, 0, 0, 0, (4, 3), &PIXELS)],
+        ],
+    );
+    let after = write_ase(&read_ase(&bytes).unwrap()).unwrap();
+    assert!(!chunks(&after)[0].contains(&unknown));
+    assert_eq!(chunks(&after)[1][0], unknown);
+}
+
 #[test]
 fn a_tilemap_layer_is_an_error_in_words() {
     let mut tilemap = layer("ground", 2, 0, 3, None);

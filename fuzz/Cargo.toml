@@ -32,6 +32,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "ase_edit"
+path = "fuzz_targets/ase_edit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "png"
 path = "fuzz_targets/png.rs"
 test = false

@@ -37,6 +37,10 @@ use crate::sprite::{
     RawChunk, Slice, SliceKey, Sprite, Tag, UserData,
 };
 
+/// The last frame that a slice key can have. A file claims any number, and the sprite has up to 65535 frames: this
+/// limit leaves room for each frame that a script adds in front of the key.
+const LAST_SLICE_FRAME: u32 = u32::MAX - 0xFFFF;
+
 const MAGIC: u16 = 0xA5E0;
 const FRAME_MAGIC: u16 = 0xF1FA;
 const HEADER_SIZE: usize = 128;
@@ -291,7 +295,8 @@ fn read_with_limit(data: &[u8], max_file_pixels: u64) -> Result<Sprite> {
     }
 
     let mut sprite = Sprite::new(width, height)?;
-    sprite.frames = vec![Frame { duration_ms: speed }; usize::from(frame_count)];
+    // A frame has 1 ms at least, as in LibreSprite.
+    sprite.frames = vec![Frame { duration_ms: speed.max(1) }; usize::from(frame_count)];
     sprite.color_mode = color_mode;
     sprite.palette = vec![[0, 0, 0, 255]; colors];
     sprite.transparent_index = transparent_index;
@@ -306,7 +311,6 @@ fn read_with_limit(data: &[u8], max_file_pixels: u64) -> Result<Sprite> {
     let mut open: Vec<usize> = Vec::new();
     // The tags in the order of the file, which is the order of their user data. The sprite has another order.
     let mut tags: Vec<Tag> = Vec::new();
-    let mut owner = Owner::None;
     let mut new_palette_seen = false;
     let mut palette_changes = false;
 
@@ -334,6 +338,8 @@ fn read_with_limit(data: &[u8], max_file_pixels: u64) -> Result<Sprite> {
         let Some(frame_end) = frame_end else {
             return Err(Error::Format(format!("the .ase file ends in the middle of frame {frame}")));
         };
+        // Each frame starts new: a chunk at its start does not belong to the last cel of the frame before it.
+        let mut owner = Owner::None;
 
         for _ in 0..chunk_count {
             let chunk_start = c.pos;
@@ -655,7 +661,7 @@ fn read_with_limit(data: &[u8], max_file_pixels: u64) -> Result<Sprite> {
                     let mut keys = Vec::new();
                     for _ in 0..count {
                         keys.push(SliceKey {
-                            frame: b.u32()?,
+                            frame: b.u32()?.min(LAST_SLICE_FRAME),
                             x: b.i32()?,
                             y: b.i32()?,
                             width: b.u32()?,

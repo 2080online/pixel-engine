@@ -574,6 +574,18 @@ impl Doc {
         ))
     }
 
+    /// The frames of the cels that show the picture of the cel at `owner` through a link.
+    fn linked(&self, layer: usize, owner: u16) -> Vec<u16> {
+        let mut linked: Vec<u16> = Vec::new();
+        // A link points to an earlier frame, so one pass in the order of the frames finds each link to a link.
+        for (&at, cel) in &self.sprite.layers[layer].cels {
+            if matches!(cel.content, CelContent::Link(to) if to == owner || linked.contains(&to)) {
+                linked.push(at);
+            }
+        }
+        linked
+    }
+
     fn image(&self, uid: u32, frame: u16) -> Res<&Arc<Image>> {
         let layer = self.layer_index(uid)?;
         let owner = self.owner(layer, frame)?;
@@ -743,7 +755,7 @@ impl Doc {
         }
         for key in self.sprite.slices.iter_mut().flat_map(|slice| &mut slice.keys) {
             if key.frame >= u32::from(at) {
-                key.frame = key.frame.saturating_add(1);
+                key.frame += 1;
             }
         }
     }
@@ -1242,20 +1254,25 @@ impl Session {
         Ok((cel.x, cel.y))
     }
 
+    /// Moves a cel. Linked cels are one cel in more than one frame and have one position, so each of them moves.
     pub fn set_cel_position(&mut self, id: u32, uid: u32, frame: u16, x: Option<i64>, y: Option<i64>) -> Res<()> {
         let doc = self.doc_mut(id)?;
         let index = doc.layer_index(uid)?;
         let cel = doc.sprite.layers[index]
             .cels
-            .get_mut(&frame)
+            .get(&frame)
             .ok_or("this cel is no longer in the sprite")?;
         let place =
             |value: i64| i16::try_from(value).map_err(|_| format!("a cel position is from -32768 to 32767, and {value} is outside"));
-        if let Some(x) = x {
-            cel.x = place(x)?;
-        }
-        if let Some(y) = y {
-            cel.y = place(y)?;
+        let x = x.map_or(Ok(cel.x), place)?;
+        let y = y.map_or(Ok(cel.y), place)?;
+        let owner = doc.owner(index, frame)?;
+        let mut frames = doc.linked(index, owner);
+        frames.push(owner);
+        for frame in frames {
+            if let Some(cel) = doc.sprite.layers[index].cels.get_mut(&frame) {
+                (cel.x, cel.y) = (x, y);
+            }
         }
         Ok(())
     }
@@ -1576,22 +1593,8 @@ impl Session {
 
         // The cel with the picture, and each cel that shows that picture through a link.
         let owner = owner.unwrap_or(frame);
+        let linked = doc.linked(index, owner);
         let layer = &mut doc.sprite.layers[index];
-        let mut linked: Vec<u16> = Vec::new();
-        loop {
-            let more: Vec<u16> = layer
-                .cels
-                .iter()
-                .filter(|(at, cel)| {
-                    !linked.contains(at) && matches!(cel.content, CelContent::Link(to) if to == owner || linked.contains(&to))
-                })
-                .map(|(&at, _)| at)
-                .collect();
-            if more.is_empty() {
-                break;
-            }
-            linked.extend(more);
-        }
         let mut before = vec![(owner, layer.cels.get(&owner).cloned())];
         for &at in &linked {
             before.push((at, layer.cels.get(&at).cloned()));

@@ -54,11 +54,17 @@ fn main() {
     let folder = std::env::args().nth(1).expect("give the corpus folder");
     let folder = Path::new(&folder);
 
+    let mut rng = common::Rng::new(5);
     for seed in 1..=40 {
-        let sprite = common::random_sprite(seed);
-        put(folder, "ase", &format!("random-{seed}.ase"), &write_ase(&sprite).unwrap());
-        let sprite = common::random_aseprite(seed);
-        put(folder, "ase", &format!("aseprite-{seed}.ase"), &write_ase(&sprite).unwrap());
+        for (name, mut sprite) in [("random", common::random_sprite(seed)), ("aseprite", common::random_aseprite(seed))] {
+            for layer in &mut sprite.layers {
+                layer.blend_mode = rng.below(19) as u16;
+            }
+            let file = write_ase(&sprite).unwrap();
+            put(folder, "ase", &format!("{name}-{seed}.ase"), &file);
+            let edits: Vec<u8> = (0..24).map(|_| rng.below(256) as u8).collect();
+            put(folder, "ase_edit", &format!("{name}-{seed}.bin"), &[edits, file].concat());
+        }
     }
     for seed in 1..=8 {
         let image = common::random_image(&mut common::Rng::new(seed), seed * 3, seed * 2 + 1);

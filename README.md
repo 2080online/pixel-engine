@@ -33,17 +33,17 @@ Each [release](https://github.com/2080online/pixel-engine/releases/latest) has a
 ### macOS
 
 ```bash
-curl -LO https://github.com/2080online/pixel-engine/releases/download/v0.1.1/pixel-engine-0.1.1-aarch64-apple-darwin.tar.gz
-tar -xzf pixel-engine-0.1.1-aarch64-apple-darwin.tar.gz
+curl -LO https://github.com/2080online/pixel-engine/releases/download/v0.2.0/pixel-engine-0.2.0-aarch64-apple-darwin.tar.gz
+tar -xzf pixel-engine-0.2.0-aarch64-apple-darwin.tar.gz
 sudo mkdir -p /usr/local/bin
-sudo cp pixel-engine-0.1.1-aarch64-apple-darwin/pixel-engine /usr/local/bin/
+sudo cp pixel-engine-0.2.0-aarch64-apple-darwin/pixel-engine /usr/local/bin/
 pixel-engine --version
 ```
 
 The macOS binary is not notarised by Apple. A download with `curl` runs as it is. If you download the archive with a web browser, macOS marks it and refuses to run the binary, so remove the mark once after you unpack it:
 
 ```bash
-xattr -d com.apple.quarantine pixel-engine-0.1.1-aarch64-apple-darwin/pixel-engine
+xattr -d com.apple.quarantine pixel-engine-0.2.0-aarch64-apple-darwin/pixel-engine
 ```
 
 ### Linux
@@ -55,9 +55,9 @@ The steps are the same as on a Mac. The archive name ends in `aarch64-unknown-li
 In PowerShell:
 
 ```powershell
-curl.exe -LO https://github.com/2080online/pixel-engine/releases/download/v0.1.1/pixel-engine-0.1.1-x86_64-pc-windows-msvc.zip
-Expand-Archive pixel-engine-0.1.1-x86_64-pc-windows-msvc.zip -DestinationPath .
-.\pixel-engine-0.1.1-x86_64-pc-windows-msvc\pixel-engine.exe --version
+curl.exe -LO https://github.com/2080online/pixel-engine/releases/download/v0.2.0/pixel-engine-0.2.0-x86_64-pc-windows-msvc.zip
+Expand-Archive pixel-engine-0.2.0-x86_64-pc-windows-msvc.zip -DestinationPath .
+.\pixel-engine-0.2.0-x86_64-pc-windows-msvc\pixel-engine.exe --version
 ```
 
 Move `pixel-engine.exe` to a folder you want to keep it in, then add that folder to your `PATH` or use the full path of the program.
@@ -65,7 +65,7 @@ Move `pixel-engine.exe` to a folder you want to keep it in, then add that folder
 The Windows binary is not signed. If you download the archive with a web browser, Windows marks it and may warn you when you run the program. Remove the mark before you unpack the archive:
 
 ```powershell
-Unblock-File pixel-engine-0.1.1-x86_64-pc-windows-msvc.zip
+Unblock-File pixel-engine-0.2.0-x86_64-pc-windows-msvc.zip
 ```
 
 The program uses the Microsoft Visual C++ runtime, which most PCs already have. If Windows says that `VCRUNTIME140.dll` is missing, install the x64 runtime from [Microsoft's download page](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).

@@ -29,6 +29,7 @@ use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 
+use crate::blend::BlendMode;
 use crate::error::{Error, Result};
 use crate::image::{Image, Rgba};
 use crate::sprite::{
@@ -410,6 +411,11 @@ fn read_with_limit(data: &[u8], max_file_pixels: u64) -> Result<Sprite> {
                         // LibreSprite gives a background layer no blend mode and no opacity.
                         if layer_flags & LAYER_BACKGROUND == 0 {
                             layer.blend_mode = blend_mode;
+                            if BlendMode::from_number(blend_mode).is_none() {
+                                sprite.warnings.push(format!(
+                                    "The layer \"{full}\" has the blend mode {blend_mode}, which this engine does not know. A save keeps it, and the pictures show the normal mode."
+                                ));
+                            }
                             if flags & FLAG_LAYER_OPACITY != 0 {
                                 layer.opacity = opacity;
                             }

@@ -7,7 +7,8 @@ How to build and test the engine. The benchmark has its own page, [benchmark.md]
 - `sprite`: a sprite with layers, cels, frames, tags and a palette, as an `.ase` file has.
 - `ase`: reads and writes `.ase` files as LibreSprite does, and keeps what later Aseprite versions write.
 - `png_io`: reads each PNG as 8-bit RGBA and writes 8-bit RGBA or RGB.
-- `flatten`: one picture from the visible layers of a frame, with LibreSprite's arithmetic.
+- `flatten`: one picture from the visible layers of a frame.
+- `blend`: the blend modes, with LibreSprite's arithmetic.
 - `tools`: the drawing tools and the selection tools of LibreSprite (lines, ellipses, polygons, brushes, flood fill, inks), pixel for pixel.
 - `script`: runs a JavaScript script on QuickJS. The objects are those of LibreSprite's script API.
 - `view`, `show`: the larger picture, the text grid and the documentation that an agent gets.

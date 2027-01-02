@@ -5,7 +5,8 @@
 //!
 //! - What the engine writes, LibreSprite reads: LibreSprite opens the file and saves it again, and the
 //!   engine reads that second file as the same sprite.
-//! - Both programs show the same pixels: LibreSprite's flat PNG of each frame is the engine's flatten.
+//! - Both programs show the same pixels: LibreSprite's flat PNG of each frame is the engine's flatten. So does
+//!   each blend mode that LibreSprite has.
 //! - What LibreSprite makes, the engine reads: a sprite that a LibreSprite script draws, with a layer
 //!   opacity, a cel opacity, a moved cel, a second frame and a tag.
 
@@ -18,7 +19,7 @@ use pixel_engine::ase::{read_ase, write_ase};
 use pixel_engine::flatten::flatten;
 use pixel_engine::png_io::{read_png, write_png};
 use pixel_engine::sprite::LAYER_VISIBLE;
-use pixel_engine::{AniDir, CelContent, ColorMode, Image, Sprite};
+use pixel_engine::{AniDir, Cel, CelContent, ColorMode, Image, Layer, Sprite};
 
 /// LibreSprite's flat PNG of each frame. One frame gives `flat.png`; more frames give `flat1.png`, `flat2.png`...
 fn flat_frames(folder: &Path, frames: usize) -> Vec<Image> {
@@ -213,6 +214,68 @@ fn libresprite_reads_an_indexed_and_a_grey_scale_file_of_the_engine() {
         }
         std::fs::remove_dir_all(&folder).unwrap();
     }
+}
+
+#[test]
+fn a_blend_mode_gives_the_pixels_of_libresprite() {
+    let Some(binary) = libresprite() else { return };
+    let folder = scratch("blend");
+    for (color_mode, number) in [ColorMode::Rgb, ColorMode::Greyscale]
+        .into_iter()
+        .flat_map(|color_mode| (0..16).map(move |number| (color_mode, number)))
+    {
+        let mut rng = Rng::new(7 + u32::from(number));
+        let size = 128;
+        let mut picture = |opaque: bool| {
+            let mut data = Vec::new();
+            for _ in 0..size * size {
+                // Often the values at which a formula changes, and often two equal parts.
+                let mut color = [0u8; 4];
+                for i in 0..3 {
+                    color[i] = match rng.below(6) {
+                        0 => 0,
+                        1 => 255,
+                        2 => 127,
+                        3 => color[0],
+                        _ => rng.below(256) as u8,
+                    };
+                }
+                if color_mode == ColorMode::Greyscale {
+                    color = [color[2]; 4];
+                }
+                color[3] = if opaque || rng.chance(50) { 255 } else { rng.below(256) as u8 };
+                data.extend_from_slice(&color);
+            }
+            Image::from_rgba(size, size, data).unwrap()
+        };
+        // An opaque backdrop: LibreSprite mixes a mode with the colour of an empty pixel, and the engine does not.
+        let (below, above) = (picture(true), picture(false));
+        let mut sprite = Sprite::new(size as u16, size as u16).unwrap();
+        sprite.color_mode = color_mode;
+        for (name, image, blend_mode, opacity) in [("base", &below, 0, 255), ("shade", &above, number, 190)] {
+            let mut layer = Layer::new(name);
+            layer.blend_mode = blend_mode;
+            layer.opacity = opacity;
+            layer.cels.insert(0, Cel::new(0, 0, image.clone()));
+            sprite.layers.push(layer);
+        }
+        std::fs::write(folder.join("in.ase"), write_ase(&sprite).unwrap()).unwrap();
+        convert(&binary, &folder, "in.ase", &["flat.png"]);
+        let flat = flat_frames(&folder, 1).remove(0);
+        let own = flatten(&sprite, 0).unwrap();
+        for (x, y) in (0..size).flat_map(|y| (0..size).map(move |x| (x, y))) {
+            let (b, a) = (below.get(x, y).unwrap(), above.get(x, y).unwrap());
+            // LibreSprite's fault with a hue or a saturation, when the two least parts of a colour are equal.
+            let mut least = if number == 12 { a } else { b };
+            least[..3].sort_unstable();
+            if color_mode == ColorMode::Rgb && (number == 12 || number == 13) && least[0] == least[1] {
+                continue;
+            }
+            let (got, want) = (own.get(x, y).unwrap(), flat.get(x, y).unwrap());
+            assert_eq!(got, want, "{color_mode:?}, mode {number}: {a:?} over {b:?}, LibreSprite second");
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// The pixel that the LibreSprite script draws at (x, y) of layer `l`, frame `f`.

@@ -22,7 +22,8 @@ pixel-engine gives the same pixels and the same file contents as LibreSprite. So
 | | `src/doc`, `src/base`, `src/gfx` (lines, ellipses, polygon fill, flood fill, brushes, masks) | MIT |
 | `src/ase.rs` | `src/app/file/ase_format.cpp` (the `.ase` reader and writer) | GPL-2.0-only |
 | | `src/doc` (the document model) | MIT |
-| `src/flatten.rs` | `src/render`, `src/doc` (the blend functions) | MIT |
+| `src/flatten.rs` | `src/render`, `src/doc` | MIT |
+| `src/blend.rs` | `src/doc` (the blend functions) | MIT |
 | `src/script/session.rs`, `src/script/host.rs`, `src/script/prelude.js` | `src/app/script` (the script API) | GPL-2.0-only |
 
 The copyright of the GPL-2.0-only sources:

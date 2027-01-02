@@ -259,6 +259,7 @@ You and an agent can take turns on one `.ase` or `.aseprite` file. Draw a base b
 - An indexed or grey-scale file keeps its colour mode. Scripts draw with ordinary RGBA colours, and the save turns them back into palette indexes.
 - The palette keeps its order, and a pixel whose colour did not change keeps its index, even when two entries have the same colour.
 - A new colour goes at the end of the palette, and the result names the colour and its index. If the palette is already full at 256 colours, the save stops with an error and your file is not touched.
+- Every Aseprite blend mode shows in the pictures, so you can keep shadows on a multiply layer and light on a screen layer.
 - Layer groups, tags, slices, user data, the grid and the colour profile come back as they were. Slices move with the art when a script crops or resizes the sprite.
 
 A file with a tilemap layer does not open yet. The script gets an error that says so.
@@ -312,7 +313,7 @@ The check does not cover a link that changes between the check and the use of th
 - An `.ase` file with a tilemap layer is an error, and so is an indexed file whose palette changes between frames.
 - PNG and `.ase` are the only image formats. The GIFs on this page were assembled from PNG frames with another tool.
 - A script sees the layers of a group as a flat list, with the group's name in front of each layer name. The saved file still has the groups.
-- A flattened picture uses the normal blend mode only.
+- The opacity and the blend mode of a layer group stay in the file, but the pictures do not show them.
 - No curve tool, text tool, spray, blur or jumble, and no brush made from an image.
 - One picture can be at most 65,535 pixels on a side and 268,435,456 pixels in all.
 - A run has 60 seconds (`--time-limit` changes it), 1 GB of JavaScript memory and 200,000 characters of output.

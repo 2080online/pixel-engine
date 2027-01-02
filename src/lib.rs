@@ -14,6 +14,7 @@
 pub mod access;
 pub mod ase;
 pub mod base64;
+pub mod blend;
 pub mod check;
 pub mod error;
 pub mod flatten;

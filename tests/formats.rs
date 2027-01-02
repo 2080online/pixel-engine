@@ -8,7 +8,7 @@ use pixel_engine::ase::{read_ase, write_ase};
 use pixel_engine::flatten::flatten;
 use pixel_engine::png_io::{read_png, write_png};
 use pixel_engine::sprite::LAYER_VISIBLE;
-use pixel_engine::{Cel, CelContent, Error, Image, Layer, Sprite};
+use pixel_engine::{Cel, CelContent, ColorMode, Error, Image, Layer, Sprite};
 
 #[test]
 fn png_keeps_every_pixel_and_the_same_picture_gives_the_same_bytes() {
@@ -134,12 +134,49 @@ fn flatten_clips_a_cel_that_is_partly_outside_the_sprite() {
     assert_eq!(flat.get(1, 1), Some([0, 0, 0, 0]));
 }
 
+/// A sprite of 2 × 1 pixels: a colour and an empty pixel, with a layer above it in a blend mode.
+fn two_layers(blend_mode: u16, below: [u8; 4], above: [u8; 4]) -> Sprite {
+    let mut sprite = Sprite::new(2, 1).unwrap();
+    let mut base = Layer::new("base");
+    base.cels.insert(0, Cel::new(0, 0, Image::from_rgba(1, 1, below.to_vec()).unwrap()));
+    let mut shade = Layer::new("shade");
+    shade.blend_mode = blend_mode;
+    shade
+        .cels
+        .insert(0, Cel::new(0, 0, Image::from_rgba(2, 1, above.repeat(2)).unwrap()));
+    sprite.layers.extend([base, shade]);
+    sprite
+}
+
 #[test]
-fn flatten_refuses_a_blend_mode_that_it_does_not_have() {
-    let mut sprite = Sprite::new(1, 1).unwrap();
-    let mut layer = Layer::new("glow");
-    layer.blend_mode = 2;
-    layer.cels.insert(0, Cel::new(0, 0, Image::new(1, 1).unwrap()));
-    sprite.layers.push(layer);
-    assert!(matches!(flatten(&sprite, 0), Err(Error::Unsupported(_))));
+fn flatten_shows_the_blend_mode_of_a_layer() {
+    let sprite = two_layers(1, [200, 100, 50, 255], [100, 200, 30, 255]);
+    let flat = flatten(&sprite, 0).unwrap();
+    assert_eq!(flat.get(0, 0), Some([78, 78, 6, 255]));
+    // Nothing is below the second pixel, so it keeps its colour.
+    assert_eq!(flat.get(1, 0), Some([100, 200, 30, 255]));
+
+    // The mode is in the file again after a save.
+    let read = read_ase(&write_ase(&sprite).unwrap()).unwrap();
+    assert_eq!(read.layers[1].blend_mode, 1);
+    assert!(read.warnings.is_empty(), "{:?}", read.warnings);
+}
+
+#[test]
+fn a_grey_scale_sprite_has_no_hue_or_saturation_modes() {
+    let (below, above) = ([200, 200, 200, 255], [40, 40, 40, 255]);
+    for mode in 12..16 {
+        let mut sprite = two_layers(mode, below, above);
+        sprite.color_mode = ColorMode::Greyscale;
+        assert_eq!(flatten(&sprite, 0).unwrap().get(0, 0), Some(above), "mode {mode}");
+    }
+}
+
+#[test]
+fn a_blend_mode_with_an_unknown_number_stays_in_the_file() {
+    let sprite = two_layers(40, [200, 100, 50, 255], [100, 200, 30, 255]);
+    assert_eq!(flatten(&sprite, 0).unwrap().get(0, 0), Some([100, 200, 30, 255]));
+    let read = read_ase(&write_ase(&sprite).unwrap()).unwrap();
+    assert_eq!(read.layers[1].blend_mode, 40);
+    assert!(read.warnings[0].contains("\"shade\" has the blend mode 40"), "{:?}", read.warnings);
 }

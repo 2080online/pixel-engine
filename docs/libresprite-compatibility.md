@@ -59,6 +59,14 @@ LibreSprite reads the `.ase` format of 2016. The engine also keeps what later As
 - The command line of LibreSprite 1.1 does not open a file that has a slice or a tileset. The engine does not change that.
 - The exact bounds of a cel (chunk 0x2006) move with the cel. A cel that gets a picture of another size loses them.
 
+The blend mode of a layer:
+
+- The 16 modes that LibreSprite has give its pixels on an opaque backdrop. `tests/libresprite.rs` compares them.
+- On a backdrop that is not opaque, the mode counts as much as the backdrop is opaque (the W3C's [Compositing and Blending Level 1](https://www.w3.org/TR/compositing-1/)). Where nothing is below, a layer keeps its colours. LibreSprite mixes them with the black of the empty pixels: a multiply layer is black there.
+- Hue and saturation are right for a colour with two equal least parts, such as a grey. LibreSprite gives such a grey a red tint. Aseprite had the same fault and corrected it in 1.3.13 and 1.3.15.1.
+- Addition, subtract and divide are in the engine and not in LibreSprite, which shows them as a copy of the layer.
+- A mode with a number that the format does not have shows as normal, and a save keeps the number. The result of the run says so.
+
 An indexed sprite:
 
 - A pixel whose colour did not change keeps its index. Another pixel gets the lowest index with its colour, and never the transparent index on a layer with transparency.
@@ -68,4 +76,4 @@ An indexed sprite:
 
 ## Not in the engine
 
-`tools.curve`, `tools.text`, the tools `spray`, `blur` and `jumble`, a brush from an image, tilemap layers, a new sprite in another mode than RGB, and the blend modes other than normal.
+`tools.curve`, `tools.text`, the tools `spray`, `blur` and `jumble`, a brush from an image, tilemap layers, a new sprite in another mode than RGB, and the opacity and the blend mode of a group in a picture.

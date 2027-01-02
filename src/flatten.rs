@@ -11,7 +11,7 @@
 
 use crate::error::{Error, Result};
 use crate::image::{Image, Rgba};
-use crate::sprite::{BLEND_NORMAL, Sprite};
+use crate::sprite::{BLEND_NORMAL, Layer, Node, Sprite};
 
 /// a * b / 255, rounded, for values from 0 to 255.
 fn mul_un8(a: u32, b: u32) -> u32 {
@@ -41,6 +41,25 @@ pub fn blend_normal(backdrop: Rgba, src: Rgba, opacity: u8) -> Rgba {
     ]
 }
 
+/// The layers of one frame, the lowest first. A cel with a z-index shows above or below its own layer: the order
+/// is that of NOTE.5 in Aseprite's text about the format, where a group counts as a layer.
+fn drawing_order(sprite: &Sprite, frame: u16) -> Result<Vec<&Layer>> {
+    let z_index = |layer: &Layer| layer.cels.get(&frame).map_or(0, |cel| i64::from(cel.z_index));
+    if sprite.layers.iter().all(|layer| z_index(layer) == 0) {
+        return Ok(sprite.layers.iter().collect());
+    }
+    let mut order = Vec::with_capacity(sprite.layers.len());
+    for (number, (node, _)) in sprite.tree()?.into_iter().enumerate() {
+        if let Node::Layer(layer) = node {
+            let layer = &sprite.layers[layer];
+            let z_index = z_index(layer);
+            order.push((number as i64 + z_index, z_index, layer));
+        }
+    }
+    order.sort_by_key(|&(place, z_index, _)| (place, z_index));
+    Ok(order.into_iter().map(|(_, _, layer)| layer).collect())
+}
+
 /// The visible layers of one frame as one picture of the sprite's size, on a transparent ground.
 pub fn flatten(sprite: &Sprite, frame: u16) -> Result<Image> {
     if usize::from(frame) >= sprite.frames.len() {
@@ -51,8 +70,8 @@ pub fn flatten(sprite: &Sprite, frame: u16) -> Result<Image> {
     }
     let mut out = Image::new(u32::from(sprite.width), u32::from(sprite.height))?;
     let (width, height) = (i64::from(sprite.width), i64::from(sprite.height));
-    for layer in &sprite.layers {
-        if !layer.is_visible() {
+    for layer in drawing_order(sprite, frame)? {
+        if !sprite.layer_shows(layer) {
             continue;
         }
         let Some((cel, image)) = layer.cel_image(frame) else { continue };
@@ -103,7 +122,7 @@ pub fn flatten(sprite: &Sprite, frame: u16) -> Result<Image> {
 /// colours are those of [`flatten`], and each pixel is opaque.
 pub fn flatten_file(sprite: &Sprite, frame: u16) -> Result<(Image, bool)> {
     let mut image = flatten(sprite, frame)?;
-    let opaque = sprite.layers.iter().any(|layer| layer.is_background() && layer.is_visible());
+    let opaque = sprite.layers.iter().any(|layer| layer.is_background() && sprite.layer_shows(layer));
     if opaque {
         for pixel in image.data_mut().as_chunks_mut::<4>().0 {
             pixel[3] = 255;

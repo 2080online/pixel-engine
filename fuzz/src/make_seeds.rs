@@ -57,6 +57,8 @@ fn main() {
     for seed in 1..=40 {
         let sprite = common::random_sprite(seed);
         put(folder, "ase", &format!("random-{seed}.ase"), &write_ase(&sprite).unwrap());
+        let sprite = common::random_aseprite(seed);
+        put(folder, "ase", &format!("aseprite-{seed}.ase"), &write_ase(&sprite).unwrap());
     }
     for seed in 1..=8 {
         let image = common::random_image(&mut common::Rng::new(seed), seed * 3, seed * 2 + 1);

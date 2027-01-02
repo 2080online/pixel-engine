@@ -5,7 +5,7 @@
 - Open a file with `app.open(path)`, or make a sprite with `const sprite = command.NewFile({width: 16, height: 16})`.
 - Save before the script ends: `sprite.save()` for a sprite from a file, `sprite.saveAs(path)` for a new sprite.
 - Give each path in full (an absolute path). The engine reads and writes PNG files and `.ase` files.
-- All sprites are RGB with alpha. A colour is one number: `app.pixelColor.rgba(red, green, blue, alpha)`.
+- A colour is one number in each sprite: `app.pixelColor.rgba(red, green, blue, alpha)`. An indexed or grey-scale `.ase` file has the same colours in a script, and a save keeps its colour mode.
 - `console.log(...)` prints. The result of the run is the printed text, then one picture for each sprite that the script saved.
 - When a save changes a file that was there before the run, the result gives the number of changed pixels and their place, and a second picture of that area: before, now, and the changed pixels in magenta.
 - An error stops the script. The message gives the line, the column, the source line and the cause.
@@ -85,10 +85,10 @@ sprite.saveAs('/full/path/art.png', true);  // a PNG has the visible layers as o
 - A name that does not exist is an error, not `undefined`.
 - `command.NewLayer()` gives the layer an empty image. `createCel(frame)` on a frame that has a cel returns that cel.
 - A write outside an image does nothing. A read outside an image is an error.
-- The commands are `NewFile`, `NewLayer`, `NewFrame`, `CropSprite`, `SpriteSize` and `Undo`.
+- The commands are `NewFile`, `NewLayer`, `NewFrame`, `CropSprite`, `SpriteSize`, `ChangePixelFormat` and `Undo`.
 - A tool of `tools` or a selection call that gets a name or a value that it does not have gives an error.
 - `tools.curve`, `tools.text`, the tools `spray`, `blur` and `jumble`, and a brush from an image are not in the engine.
-- There are no windows, no palettes, no indexed or grey-scale sprites, and no file types other than PNG and `.ase`.
+- There are no windows, no palette object, and no file types other than PNG and `.ase`. A new sprite is RGB.
 - `///permission` lines are not necessary: `fs` reads and writes files. A server can have a list of folders: a path outside them is an error that names the folders.
 
 `app.check(rules)` proves a sprite before the save: its size, its colours, its alpha, the areas that must not change, its layer names. See `reference`, section `Rules`.

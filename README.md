@@ -18,6 +18,7 @@ Pixel art is exact work. Every pixel sits on a grid, the palette is small and th
 - **The agent sees its own work.** Every run returns an enlarged picture of each sprite the script saved, so the agent can look, judge and correct.
 - **Edits are easy to trust.** When a script changes an existing file, the result says how many pixels changed and where, and shows before, after and the changed pixels in magenta.
 - **Errors teach.** A wrong name or value stops the script with the line, the cause and the list of valid names. Agents recover in one step instead of guessing.
+- **It works on files you drew.** Give the agent an `.ase` file you made, let it change the art and carry on by hand. An indexed file stays indexed with its palette in the same order, and your layer groups, tags and slices are still there.
 - **Proper drawing tools.** Pencil, eraser and filled contour strokes with brush size, angle and pressure. Lines, rectangles, ellipses and flood fill. Eight inks, selections, layers and animation frames.
 - **Rules you can prove.** `pixel-engine check` confirms that a file has the right size, stays inside a palette, has clean alpha, or changed only where it was meant to. It runs in a build script or CI with no agent involved.
 - **Files stay where you allow.** The engine reads and writes only inside the folders you name.
@@ -163,7 +164,7 @@ If you are an AI agent reading this to learn the tool, these are the facts that 
 - Open a file with `app.open(path)` or make one with `command.NewFile({width, height})`. Both return the sprite.
 - Save before the script ends, with `sprite.save()` or `sprite.saveAs(path)`. Only saved sprites come back as pictures.
 - Give every path in full. The server accepts absolute paths only, and only inside its allowed folders. On Windows, write a path as `C:/art/potion.png`.
-- All sprites are RGB with alpha. A colour is one number from `app.pixelColor.rgba(red, green, blue, alpha)`.
+- A colour is one number from `app.pixelColor.rgba(red, green, blue, alpha)`, in every sprite. In an indexed file the save finds the palette index of each colour.
 - Tool positions are sprite positions. After a tool call the cel's image shrinks to its visible pixels, so read `cel.x` and `cel.y` again before you use image positions.
 - A selection limits the drawing tools. It does not limit `putPixel`.
 - `sprite.grid()` returns the pixels as text when you want to read exact values instead of looking at a picture.
@@ -207,6 +208,7 @@ sprite.saveAs('/full/path/to/art/plank.png', true);  // a flat copy
 | Inspection | `sprite.grid`, `console.log` |
 | Checks | `app.check` |
 | Other files | `fs.readFile`, `fs.writeFile`, `fs.listDir`, `fs.stat`, `fs.copyFile`, `fs.deleteFile` |
+| Colour mode | `sprite.colorMode`, `command.ChangePixelFormat` (to RGB) |
 | Undo | `command.Undo`, `app.transaction` |
 
 A larger piece is built in passes. This is the scene from the top of the page, shown whole at each of its five passes: silhouette, flat colours, shading, detail and dithering.
@@ -249,6 +251,17 @@ The change from (6, 16) to (25, 29) at scale 8: before the run, now, and the cha
 ![The changed area three times: before, after, and the changed pixels in magenta](docs/images/change-report.png)
 
 The second picture shows the changed area three times side by side: before, after, and the changed pixels in magenta. An agent that was asked to fix one icon on a sheet can confirm that it touched nothing else.
+
+## Work on your own Aseprite files
+
+You and an agent can take turns on one `.ase` or `.aseprite` file. Draw a base by hand and ask for a change, then open the result in Aseprite, fix what you want and hand it back.
+
+- An indexed or grey-scale file keeps its colour mode. Scripts draw with ordinary RGBA colours, and the save turns them back into palette indexes.
+- The palette keeps its order, and a pixel whose colour did not change keeps its index, even when two entries have the same colour.
+- A new colour goes at the end of the palette, and the result names the colour and its index. If the palette is already full at 256 colours, the save stops with an error and your file is not touched.
+- Layer groups, tags, slices, user data, the grid and the colour profile come back as they were. Slices move with the art when a script crops or resizes the sprite.
+
+A file with a tilemap layer does not open yet. The script gets an error that says so.
 
 ## Check rules
 
@@ -295,9 +308,10 @@ The check does not cover a link that changes between the check and the use of th
 
 ## Limits
 
-- RGB sprites only. An indexed or grey-scale PNG opens as RGB. An indexed or grey-scale `.ase` file is an error.
+- New sprites are RGB, and every PNG is saved as RGB. An indexed or grey-scale `.ase` file keeps its colour mode, but a script cannot turn an RGB sprite into one.
+- An `.ase` file with a tilemap layer is an error, and so is an indexed file whose palette changes between frames.
 - PNG and `.ase` are the only image formats. The GIFs on this page were assembled from PNG frames with another tool.
-- Layer groups in an `.ase` file are read flat, with the group's name in front of each layer name.
+- A script sees the layers of a group as a flat list, with the group's name in front of each layer name. The saved file still has the groups.
 - A flattened picture uses the normal blend mode only.
 - No curve tool, text tool, spray, blur or jumble, and no brush made from an image.
 - One picture can be at most 65,535 pixels on a side and 268,435,456 pixels in all.

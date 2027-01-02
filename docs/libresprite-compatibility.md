@@ -15,7 +15,9 @@ The engine draws the same pixels and writes the same file contents as LibreSprit
 - `putPixel` at a negative position does nothing. The LibreSprite binary stops with a memory error.
 - `console.log` prints a plain object as JSON. LibreSprite prints `[object Object]`.
 - A value that the script returns is printed as the last line.
-- A grey-scale or indexed PNG opens as an RGB sprite. An indexed or grey-scale `.ase` file is an error.
+- A grey-scale or indexed PNG opens as an RGB sprite.
+- The images of an indexed or grey-scale `.ase` file are RGBA in a script: `getPixel` gives a colour, and not an index. In LibreSprite it gives the index. `sprite.colorMode` gives the mode of the file in both programs.
+- `command.ChangePixelFormat` has the format `rgb` only.
 - `app.transaction(work)` is in the engine: two scripts of the benchmark baseline and the guide of the LibreSprite MCP server use it.
 - `app.version` is the engine's version. `fs.listDir` gives the names in order.
 - A new `.ase` file has a palette of one colour. LibreSprite writes its default palette of 32 colours. No pixel of an RGB sprite uses the palette.
@@ -42,6 +44,28 @@ The engine does what the LibreSprite binary does, also where that is not what a 
 - The same array used for two points of `selection.polygon` works. In LibreSprite it is an error.
 - `filled` on `tools.stroke` is read and not used, as in LibreSprite. `pattern` on a brush is read and not used.
 
+## Aseprite files
+
+LibreSprite reads the `.ase` format of 2016. The engine also keeps what later Aseprite versions write, from Aseprite's [published text about the format](https://github.com/aseprite/aseprite/blob/main/docs/ase-file-specs.md). `tests/aseprite_files.rs` has one test for each of these.
+
+- Layer groups: a script sees a flat list with the group's name in front of each layer name, as in LibreSprite. A save writes the groups again. `command.NewLayer` puts the new layer in the group of the active layer. The layers of a hidden group do not show. LibreSprite shows them.
+- A name that a script gives to a layer in a group: when it starts with the names of the groups, the file gets the rest of it. Another name goes into the file as it is.
+- Slices: a save keeps them. `command.CropSprite` and `command.SpriteSize` move them with the pictures, and `command.NewFrame` moves their later keys.
+- The z-index of a cel: a save keeps it, and the pictures show it.
+- User data of the sprite, groups, tags and slices, and property maps: a save keeps them.
+- The repeat count of a tag and the direction "ping-pong reverse", the names of palette colours, the pixel ratio, the grid and the UUIDs of layers: a save keeps them. A new layer in a file with UUIDs gets one that is made from the sprite, so the same script gives the same file.
+- The opacity and the blend mode of a group: a save keeps them, and the pictures do not show them. The result of the run says so.
+- A colour profile, a list of external files, a tileset, and a chunk of a type that the engine does not know: a save writes the same bytes.
+- The command line of LibreSprite 1.1 does not open a file that has a slice or a tileset. The engine does not change that.
+- The exact bounds of a cel (chunk 0x2006) move with the cel. A cel that gets a picture of another size loses them.
+
+An indexed sprite:
+
+- A pixel whose colour did not change keeps its index. Another pixel gets the lowest index with its colour, and never the transparent index on a layer with transparency.
+- A colour that the palette does not have goes at its end. The engine never moves, changes or removes a palette colour.
+- A PNG of an indexed sprite is RGBA and shows the opacity of each layer. LibreSprite writes an indexed PNG, which leaves the opacity out.
+- A file with a tilemap layer is an error. So is an indexed file with a palette that changes after the first frame: an RGB or grey-scale file with such a palette opens, and a save keeps the first palette.
+
 ## Not in the engine
 
-`tools.curve`, `tools.text`, the tools `spray`, `blur` and `jumble`, a brush from an image, indexed and grey-scale sprites, and the blend modes other than normal. Layer groups are read as LibreSprite reads them: flat, with the group's name in front.
+`tools.curve`, `tools.text`, the tools `spray`, `blur` and `jumble`, a brush from an image, tilemap layers, a new sprite in another mode than RGB, and the blend modes other than normal.

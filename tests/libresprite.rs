@@ -13,11 +13,12 @@ mod common;
 
 use std::path::Path;
 
-use common::{Rng, js, libresprite, random_image, random_sprite, run_script, same_picture, scratch};
+use common::{Rng, convert, js, libresprite, random_aseprite, random_image, random_sprite, run_script, same_picture, scratch};
 use pixel_engine::ase::{read_ase, write_ase};
 use pixel_engine::flatten::flatten;
 use pixel_engine::png_io::{read_png, write_png};
-use pixel_engine::{AniDir, Image, Sprite};
+use pixel_engine::sprite::LAYER_VISIBLE;
+use pixel_engine::{AniDir, CelContent, ColorMode, Image, Sprite};
 
 /// LibreSprite's flat PNG of each frame. One frame gives `flat.png`; more frames give `flat1.png`, `flat2.png`...
 fn flat_frames(folder: &Path, frames: usize) -> Vec<Image> {
@@ -151,6 +152,64 @@ fn libresprite_reads_what_the_engine_writes_and_shows_the_same_pixels() {
         for (frame, flat) in flat_frames(&folder, sprite.frames.len()).iter().enumerate() {
             let own = flatten(&sprite, frame as u16).unwrap();
             same_picture(&own, flat).unwrap_or_else(|e| panic!("seed {seed}, frame {frame}: the engine first, LibreSprite second: {e}"));
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}
+
+#[test]
+fn libresprite_reads_an_indexed_and_a_grey_scale_file_of_the_engine() {
+    let Some(binary) = libresprite() else { return };
+    for seed in 0..45 {
+        let mut sprite = random_aseprite(seed);
+        // LibreSprite does not have these, so it would show another picture, or not open the file at all: its
+        // command line stops at a chunk that it does not know.
+        sprite.groups.iter_mut().for_each(|group| group.flags |= LAYER_VISIBLE);
+        sprite.slices.clear();
+        sprite.chunks.retain(|entry| entry.chunk.kind == 0x2007);
+        for cel in sprite.layers.iter_mut().flat_map(|layer| layer.cels.values_mut()) {
+            cel.z_index = 0;
+            cel.chunks.clear();
+        }
+        // It saves an indexed sprite as an indexed PNG, which cannot hold a colour that two layers mix.
+        if sprite.color_mode == ColorMode::Indexed {
+            for layer in &mut sprite.layers {
+                layer.opacity = 255;
+                layer.cels.values_mut().for_each(|cel| cel.opacity = 255);
+            }
+        }
+        // Its PNG writer stops at a transparent index outside the palette.
+        sprite.transparent_index = sprite.transparent_index.min((sprite.palette.len() - 1).min(255) as u8);
+        let bytes = write_ase(&sprite).unwrap();
+        let folder = scratch("modes");
+        std::fs::write(folder.join("in.ase"), &bytes).unwrap();
+        convert(&binary, &folder, "in.ase", &["resaved.ase", "flat.png"]);
+
+        for (frame, flat) in flat_frames(&folder, sprite.frames.len()).iter().enumerate() {
+            let own = flatten(&sprite, frame as u16).unwrap();
+            same_picture(&own, flat).unwrap_or_else(|e| panic!("seed {seed}, frame {frame}: the engine first, LibreSprite second: {e}"));
+        }
+
+        // The file of LibreSprite has the same mode, the same palette and the same indexes.
+        let (read, resaved) = (
+            read_ase(&bytes).unwrap(),
+            read_ase(&std::fs::read(folder.join("resaved.ase")).unwrap()).unwrap_or_else(|e| panic!("seed {seed}: {e}")),
+        );
+        assert_eq!(
+            (resaved.color_mode, resaved.transparent_index, &resaved.palette),
+            (read.color_mode, read.transparent_index, &read.palette),
+            "seed {seed}"
+        );
+        for (number, (a, b)) in read.layers.iter().zip(&resaved.layers).enumerate() {
+            assert_eq!(a.name, b.name, "seed {seed}");
+            for (frame, cel) in a.cels.iter().filter(|(_, cel)| matches!(cel.content, CelContent::Image(_))) {
+                let other = &b.cels[frame];
+                assert!(
+                    (cel.x, cel.y, &cel.content, &cel.indexes) == (other.x, other.y, &other.content, &other.indexes),
+                    "seed {seed}, layer {number}, frame {frame}: the cel differs"
+                );
+                assert_eq!(cel.indexes.is_some(), read.color_mode == ColorMode::Indexed);
+            }
         }
         std::fs::remove_dir_all(&folder).unwrap();
     }

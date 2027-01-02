@@ -199,6 +199,9 @@ pub fn natives<'js>(ctx: &Ctx<'js>, session: &Shared) -> rquickjs::Result<Object
     native!(ctx, host, session, "activeFrame", |s, _c| -> u32 {
         Ok(u32::from(s.borrow().active_numbers().1))
     });
+    native!(ctx, host, session, "colorMode", |s, c, d: u32| -> u32 {
+        js(&c, s.borrow().color_mode(d).map(u32::from))
+    });
     native!(ctx, host, session, "width", |s, c, d: u32| -> u32 {
         js(&c, s.borrow().width(d).map(u32::from))
     });
@@ -470,6 +473,7 @@ pub fn natives<'js>(ctx: &Ctx<'js>, session: &Shared) -> rquickjs::Result<Object
     native!(ctx, host, session, "spriteSize", |s, c, width: f64, height: f64| -> () {
         js(&c, s.borrow_mut().sprite_size(width as i64, height as i64))
     });
+    native!(ctx, host, session, "toRgb", |s, c| -> bool { js(&c, s.borrow_mut().to_rgb()) });
     native!(ctx, host, session, "undo", |s, _c| -> bool { Ok(s.borrow_mut().undo()) });
     native!(ctx, host, session, "transaction", |s, _c, begin: bool, keep: bool| -> () {
         if begin {

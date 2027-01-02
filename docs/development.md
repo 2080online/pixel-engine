@@ -5,7 +5,7 @@ How to build and test the engine. The benchmark has its own page, [benchmark.md]
 ## Source layout
 
 - `sprite`: a sprite with layers, cels, frames, tags and a palette, as an `.ase` file has.
-- `ase`: reads and writes `.ase` files as LibreSprite does.
+- `ase`: reads and writes `.ase` files as LibreSprite does, and keeps what later Aseprite versions write.
 - `png_io`: reads each PNG as 8-bit RGBA and writes 8-bit RGBA or RGB.
 - `flatten`: one picture from the visible layers of a frame, with LibreSprite's arithmetic.
 - `tools`: the drawing tools and the selection tools of LibreSprite (lines, ellipses, polygons, brushes, flood fill, inks), pixel for pixel.
@@ -39,6 +39,7 @@ cargo build --release && uv run --no-project --with 'mcp<2' python tests/mcp_cli
 - `tests/cli_and_mcp.rs`: the command line, the MCP server over its input and output, and each script of the documentation. One test reads the members of each engine object from the engine itself: the reference must have each member, and each `object.member` in the tool descriptions, the guide, the reference and the examples must be a real member.
 - `tests/access.rs`: the limit of `--allow`: each file call outside and inside the folders, `..`, links, the many names of a file on Windows, a wrong folder, and the command line. `tests/cli_and_mcp.rs` has the same limit through the MCP server.
 - `tests/libresprite.rs`, `tests/formats.rs`: the file formats.
+- `tests/aseprite_files.rs`: what Aseprite writes and LibreSprite does not: indexed and grey-scale files, groups, slices, and the data that the engine keeps as bytes. Its files come from a small writer in the test. `PIXEL_ENGINE_ASE_FILES=/path/to/folder cargo test --test aseprite_files -- --nocapture` also reads and writes each `.ase` and `.aseprite` file of a folder and compares the two sprites.
 - `tests/licences.rs`: each package of `Cargo.lock` that a build uses has a licence that is compatible with GPLv2. It reads `cargo metadata --offline`, so the packages must be on disk (a build puts them there).
 - `tests/notices.rs`: `THIRD-PARTY-NOTICES.md` is the same as a new one made from `cargo metadata` and the package sources. It lists the packages that a normal build links on any platform (no build scripts, no procedural macros), uses the MIT licence where a package offers it, and checks that each text is the text of its licence. It needs each package of `Cargo.lock` on disk (`cargo fetch --locked`).
 - `tests/readers.rs`: the PNG and `.ase` readers on mutations of valid files (an edge value in a size, a count or a type; a cut; a removed or a repeated piece; PNG files with right CRCs again) and on files that claim a size they do not have. Each read gives a sprite or an error, with no panic. An allocator in the test sees each request for memory: none is larger than one picture of the limit and 1 MiB. Stable Rust, no new dependency. More cases: `PIXEL_ENGINE_MUTATIONS=200000 cargo test --release --test readers` (about 45 s). On the code before the checks, it fails at about the 900th case for each format.

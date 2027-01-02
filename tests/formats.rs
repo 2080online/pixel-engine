@@ -3,12 +3,12 @@
 
 mod common;
 
-use common::{Rng, random_image, random_sprite};
+use common::{Rng, random_aseprite, random_image, random_sprite};
 use pixel_engine::ase::{read_ase, write_ase};
 use pixel_engine::flatten::flatten;
 use pixel_engine::png_io::{read_png, write_png};
 use pixel_engine::sprite::LAYER_VISIBLE;
-use pixel_engine::{Cel, CelContent, Error, Image, Layer, Sprite, UserData};
+use pixel_engine::{Cel, CelContent, Error, Image, Layer, Sprite};
 
 #[test]
 fn png_keeps_every_pixel_and_the_same_picture_gives_the_same_bytes() {
@@ -66,13 +66,28 @@ fn ase_reader_never_crashes_on_damaged_bytes() {
 }
 
 #[test]
-fn ase_reader_refuses_an_indexed_sprite_in_words() {
-    let mut bytes = write_ase(&random_sprite(3)).unwrap();
-    bytes[12] = 8; // The colour depth in the header.
-    bytes[13] = 0;
-    let error = read_ase(&bytes).unwrap_err();
-    assert!(matches!(error, Error::Unsupported(_)), "{error}");
-    assert!(error.to_string().contains("indexed"), "{error}");
+fn ase_keeps_what_aseprite_has_and_libresprite_does_not() {
+    for seed in 0..300 {
+        let sprite = random_aseprite(seed);
+        let bytes = write_ase(&sprite).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+        let mut back = read_ase(&bytes).unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+        for frame in 0..sprite.frames.len() as u16 {
+            assert_eq!(
+                flatten(&back, frame).unwrap(),
+                flatten(&sprite, frame).unwrap(),
+                "seed {seed}, frame {frame}"
+            );
+        }
+        assert_eq!(write_ase(&back).unwrap(), bytes, "seed {seed}: the same sprite gave other bytes");
+        // The read adds notes, the indexes of the file and the colours that the palette did not have.
+        assert_eq!(back.palette[..sprite.palette.len()], sprite.palette, "seed {seed}");
+        back.palette.truncate(sprite.palette.len());
+        back.warnings.clear();
+        for cel in back.layers.iter_mut().flat_map(|layer| layer.cels.values_mut()) {
+            cel.indexes = None;
+        }
+        assert_eq!(back, sprite, "seed {seed}");
+    }
 }
 
 #[test]
@@ -81,16 +96,7 @@ fn ase_writer_refuses_a_link_that_points_forward() {
     sprite.frames.push(sprite.frames[0]);
     let mut layer = Layer::new("ink");
     layer.cels.insert(1, Cel::new(0, 0, Image::new(4, 4).unwrap()));
-    layer.cels.insert(
-        0,
-        Cel {
-            x: 0,
-            y: 0,
-            opacity: 255,
-            content: CelContent::Link(1),
-            user_data: UserData::default(),
-        },
-    );
+    layer.cels.insert(0, Cel::with_content(CelContent::Link(1)));
     sprite.layers.push(layer);
     let error = write_ase(&sprite).unwrap_err();
     assert!(error.to_string().contains("earlier frame"), "{error}");

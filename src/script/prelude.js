@@ -47,6 +47,8 @@
 
   // Names that LibreSprite has and the engine does not. The error says why.
   var NO_WINDOW = 'the engine has no windows';
+  var GREY = 'a colour is red, green, blue and alpha in each sprite, a grey-scale one too. Use rgba(v, v, v, alpha)';
+  var PALETTE = 'draw with rgba colours. A save to an indexed file finds the index of each colour, and adds a new colour to the palette';
   var GONE = {
     app: {
       launch: 'the engine starts no other program',
@@ -60,13 +62,13 @@
       tools: 'use the global object `tools`',
     },
     pixelColor: {
-      graya: 'the engine has RGB sprites only',
-      grayaV: 'the engine has RGB sprites only',
-      grayaA: 'the engine has RGB sprites only',
+      graya: GREY,
+      grayaV: GREY,
+      grayaA: GREY,
     },
     Sprite: {
-      palette: 'the engine has RGB sprites only',
-      loadPalette: 'the engine has RGB sprites only',
+      palette: PALETTE,
+      loadPalette: PALETTE,
       crop: 'in LibreSprite it does nothing. Use sprite.selection.select(x, y, width, height), then command.CropSprite()',
       resize: 'set sprite.width and sprite.height for the canvas, or use command.SpriteSize({width, height}) for the pictures too',
       commit: 'each change is an undo step with no call',
@@ -217,8 +219,9 @@
     set layerCount(v) { throw readOnly('Sprite', 'layerCount', 'command.NewLayer() adds a layer'); }
     get totalFrames() { return H.frameCount(this.#d); }
     set totalFrames(v) { throw readOnly('Sprite', 'totalFrames', 'command.NewFrame() adds a frame'); }
-    get colorMode() { H.width(this.#d); return 0; }
-    set colorMode(v) { throw readOnly('Sprite', 'colorMode', 'the engine has RGB sprites only'); }
+    // How the file holds a pixel. The images of a script are RGBA in each mode.
+    get colorMode() { return H.colorMode(this.#d); }
+    set colorMode(v) { throw readOnly('Sprite', 'colorMode', "command.ChangePixelFormat({format: 'rgb'}) makes an RGB sprite"); }
     get layers() {
       var d = this.#d, count = H.layerCount(d), list = [];
       for (var i = 0; i < count; ++i) list.push(layerOf(d, H.layerUid(d, i)));
@@ -359,7 +362,7 @@
     set height(v) { throw readOnly('Image', 'height', 'command.SpriteSize({width, height}) changes the size'); }
     // 0 is RGB: 4 bytes for each pixel.
     get format() { H.imageWidth(this.#k); return 0; }
-    set format(v) { throw readOnly('Image', 'format', 'the engine has RGB sprites only'); }
+    set format(v) { throw readOnly('Image', 'format', 'each image is RGBA'); }
     get stride() { return H.imageWidth(this.#k) * 4; }
     set stride(v) { throw readOnly('Image', 'stride', ''); }
     getPixel(x, y) { return H.getPixel(this.#k, x, y); }
@@ -456,7 +459,7 @@
           'Without them LibreSprite shows the window "New Sprite", and ' + NO_WINDOW + '.');
       var mode = o['color-mode'];
       if (mode === 'indexed' || mode === 'grayscale')
-        throw new Error(call + ': the color-mode "' + mode + '" is not in the engine. The engine has RGB sprites only.');
+        throw new Error(call + ': the color-mode "' + mode + '" is not in the engine. A new sprite is RGB.');
       if (mode !== undefined && mode !== '' && mode !== 'rgb')
         throw new TypeError(call + ': the color-mode must be "rgb", and it is ' + describe(mode) + '.');
       var grounds = ['transparent', 'white', 'black'];
@@ -494,6 +497,15 @@
       };
       H.spriteSize(side('width'), side('height'));
       return 1;
+    },
+    ChangePixelFormat: function (given) {
+      var call = 'command.ChangePixelFormat';
+      var o = options(call, given, ['format', 'dithering']);
+      if (o.format === 'indexed' || o.format === 'grayscale')
+        throw new Error(call + ': the engine changes a sprite to "rgb" only, and the format is "' + o.format + '".');
+      if (o.format !== 'rgb')
+        throw new TypeError(call + ": the format must be 'rgb', and it is " + describe(o.format) + '.');
+      return H.toRgb() ? 1 : 0;
     },
     Undo: function (given) {
       options('command.Undo', given, []);

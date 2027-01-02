@@ -12,7 +12,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use common::{Rng, random_image, random_sprite, scratch};
+use common::{Rng, random_aseprite, random_image, random_sprite, scratch};
 use pixel_engine::ase::{read_ase, write_ase};
 use pixel_engine::flatten::flatten;
 use pixel_engine::image::MAX_PIXELS;
@@ -250,7 +250,8 @@ fn ase_fields(bytes: &[u8]) -> Vec<(usize, bool)> {
 #[test]
 fn the_ase_reader_survives_mutations() {
     let mut rng = Rng::new(32);
-    let seeds: Vec<Vec<u8>> = (0..24).map(|seed| write_ase(&random_sprite(seed)).unwrap()).collect();
+    let sprites = (0..24).flat_map(|seed| [random_sprite(seed), random_aseprite(seed)]);
+    let seeds: Vec<Vec<u8>> = sprites.map(|sprite| write_ase(&sprite).unwrap()).collect();
     for case in 0..mutations() * 2 {
         let mut bytes = seeds[rng.below(seeds.len() as u32) as usize].clone();
         if case % 2 == 0 {
@@ -276,12 +277,13 @@ fn the_ase_reader_survives_mutations() {
             }
         }
         if let Some(Ok(sprite)) = read_safely("ase", case, &bytes, read_ase) {
-            // A sprite that the reader gives can be shown and written, or it gives an error: never a crash.
+            // A sprite that the reader gives can be shown, or that gives an error. It can always be written and
+            // read again.
             let _ = read_safely("ase-use", case, &bytes, |_| {
                 for frame in 0..sprite.frames.len() as u16 {
                     let _ = flatten(&sprite, frame);
                 }
-                let _ = write_ase(&sprite);
+                read_ase(&write_ase(&sprite).unwrap()).unwrap();
             });
         }
     }

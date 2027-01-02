@@ -18,7 +18,9 @@ use crate::flatten::flatten_file;
 use crate::image::{Image, Rgba};
 use crate::paths::{self, shown};
 use crate::png_io;
-use crate::sprite::{Cel, CelContent, LAYER_BACKGROUND, LAYER_EDITABLE, LAYER_LOCK_MOVE, LAYER_VISIBLE, Layer, Sprite};
+use crate::sprite::{
+    Cel, CelContent, ColorMode, Indexes, LAYER_BACKGROUND, LAYER_EDITABLE, LAYER_LOCK_MOVE, LAYER_VISIBLE, Layer, Slice, Sprite,
+};
 use crate::tools::{self, Brush, Canvas, FloodSource, InkProc, MaskBuilder, Painter, Pt, Rect, Shape, Sink};
 
 pub use crate::tools::Selection;
@@ -34,6 +36,8 @@ const MAX_UNDO_STEPS: usize = 1_000_000;
 const MAX_UNDO_BYTES: usize = 256 << 20;
 /// The console text of one run.
 const MAX_OUTPUT: usize = 200_000;
+/// The colours that a note about a save names, when a palette grew.
+const MAX_LISTED_COLORS: usize = 16;
 /// The largest numbers for a sprite and for a layer in one run: the image handle of the script layer has
 /// 16 bits for the sprite and 21 bits for the layer.
 const MAX_IDS: (u32, u32) = (65_000, 2_000_000);
@@ -115,13 +119,15 @@ struct CelUndo {
     frame: u16,
     x: i16,
     y: i16,
-    image: Option<Arc<Image>>,
+    /// The picture, and the palette indexes that the file had for it.
+    image: Option<(Arc<Image>, Option<Indexes>)>,
 }
 
 struct GeometryUndo {
     width: u16,
     height: u16,
     cels: Vec<CelUndo>,
+    slices: Vec<Slice>,
     /// The selection before the step, when the step changed it.
     selection: Option<Option<Selection>>,
 }
@@ -155,6 +161,7 @@ enum Undo {
         frame: u16,
     },
     Geometry(Box<GeometryUndo>),
+    ColorMode(ColorMode),
     /// The cels of one layer as they were before a tool: a frame with `None` had no cel. With rectangles
     /// (in sprite positions), the first cel goes back as LibreSprite puts it back: see `put_back`.
     /// The two numbers are the place of the cel after the tool.
@@ -171,7 +178,7 @@ impl Undo {
                 .cels
                 .iter()
                 .filter_map(|cel| cel.image.as_ref())
-                .map(|image| image.data().len())
+                .map(|(image, _)| image.data().len())
                 .sum(),
             Undo::Cels(entry) => entry
                 .1
@@ -311,6 +318,37 @@ fn resize_nearest(source: &Image, width: u32, height: u32) -> Res<Image> {
         }
     }
     Ok(out)
+}
+
+/// The indexes of a picture after [`resize_nearest`]: each pixel takes the index of the pixel that it is a copy of.
+fn resize_indexes(source: &Indexes, old: (u32, u32), new: (u32, u32)) -> Indexes {
+    let (width, height) = new;
+    let ratio_x = f64::from(old.0) / f64::from(width);
+    let ratio_y = f64::from(old.1) / f64::from(height);
+    let columns: Vec<u32> = (0..width).map(|x| nearest(x, ratio_x, old.0)).collect();
+    let mut data = Vec::with_capacity(width as usize * height as usize);
+    for y in 0..height {
+        let row = nearest(y, ratio_y, old.1);
+        // A pixel that the file did not have gets any index: the writer takes an index only when its colour is
+        // the colour of the pixel.
+        data.extend(columns.iter().map(|&column| source.get(column, row).unwrap_or(0)));
+    }
+    Indexes {
+        width,
+        height,
+        x: 0,
+        y: 0,
+        data: Arc::new(data),
+    }
+}
+
+/// A start and a length along one axis of a slice after a resize of the sprite. A length above 0 stays above 0:
+/// a slice with no width is a hidden slice.
+fn scale_range(start: i32, length: u32, old: i32, new: i32) -> (i32, u32) {
+    let scaled = |value: i64| (i128::from(value) * i128::from(new)).div_euclid(i128::from(old)) as i64;
+    let (from, to) = (scaled(i64::from(start)), scaled(i64::from(start) + i64::from(length)));
+    let clamped = from.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    (clamped, (to - from).clamp(i64::from(length.min(1)), i64::from(u32::MAX)) as u32)
 }
 
 /// The range of a selection along one axis after LibreSprite's resize of the selection mask. LibreSprite adds one
@@ -593,7 +631,7 @@ impl Doc {
             Undo::Selection(old) => self.selection = *old,
             Undo::NewLayer { uid, active_layer } => {
                 if let Ok(index) = self.layer_index(uid) {
-                    self.sprite.layers.remove(index);
+                    self.sprite.remove_layer(index);
                     self.uids.remove(index);
                 }
                 self.active_layer = active_layer as usize;
@@ -618,14 +656,17 @@ impl Doc {
                     };
                     cel.x = old.x;
                     cel.y = old.y;
-                    if let Some(image) = old.image {
+                    if let Some((image, indexes)) = old.image {
                         cel.content = CelContent::Image(image);
+                        cel.indexes = indexes;
                     }
                 }
+                self.sprite.slices = geometry.slices;
                 if let Some(selection) = geometry.selection {
                     self.selection = selection;
                 }
             }
+            Undo::ColorMode(old) => self.sprite.color_mode = old,
             Undo::Cels(entry) => {
                 let (uid, mut cels, patch) = *entry;
                 if let Ok(index) = self.layer_index(uid) {
@@ -665,26 +706,30 @@ impl Doc {
             }
             // The new frame shows what the source frame shows. A change to the copy does not change the source.
             let Some(placed) = layer.cels.get(&source) else { continue };
-            let (x, y, opacity) = (placed.x, placed.y, placed.opacity);
+            let (x, y, opacity, z_index, precise) = (placed.x, placed.y, placed.opacity, placed.z_index, placed.precise.clone());
             let mut owner = source;
             let mut picture = None;
             for _ in 0..=layer.cels.len() {
-                match layer.cels.get(&owner).map(|cel| &cel.content) {
-                    Some(CelContent::Image(image)) => {
-                        picture = Some(image.clone());
+                let Some(cel) = layer.cels.get(&owner) else { break };
+                match &cel.content {
+                    CelContent::Image(image) => {
+                        picture = Some((image.clone(), cel.indexes.clone()));
                         break;
                     }
-                    Some(CelContent::Link(target)) => owner = *target,
-                    None => break,
+                    CelContent::Link(target) => owner = *target,
                 }
             }
-            if let Some(image) = picture {
+            if let Some((image, indexes)) = picture {
                 let cel = Cel {
                     x,
                     y,
                     opacity,
+                    z_index,
                     content: CelContent::Image(image),
                     user_data: Default::default(),
+                    indexes,
+                    precise,
+                    chunks: Vec::new(),
                 };
                 layer.cels.insert(at, cel);
             }
@@ -692,6 +737,14 @@ impl Doc {
         for tag in &mut self.sprite.tags {
             tag.from = up(tag.from);
             tag.to = up(tag.to);
+        }
+        for entry in &mut self.sprite.chunks {
+            entry.frame = up(entry.frame);
+        }
+        for key in self.sprite.slices.iter_mut().flat_map(|slice| &mut slice.keys) {
+            if key.frame >= u32::from(at) {
+                key.frame = key.frame.saturating_add(1);
+            }
         }
     }
 
@@ -716,6 +769,14 @@ impl Doc {
         for tag in &mut self.sprite.tags {
             tag.from = down(tag.from);
             tag.to = down(tag.to);
+        }
+        for entry in &mut self.sprite.chunks {
+            entry.frame = down(entry.frame);
+        }
+        for key in self.sprite.slices.iter_mut().flat_map(|slice| &mut slice.keys) {
+            if key.frame > u32::from(at) {
+                key.frame -= 1;
+            }
         }
     }
 
@@ -844,7 +905,7 @@ impl Doc {
         for (layer, &uid) in self.sprite.layers.iter().zip(&self.uids) {
             for (&frame, cel) in &layer.cels {
                 let image = match &cel.content {
-                    CelContent::Image(image) if with_images => Some(image.clone()),
+                    CelContent::Image(image) if with_images => Some((image.clone(), cel.indexes.clone())),
                     _ => None,
                 };
                 records.push(CelUndo {
@@ -1065,6 +1126,7 @@ impl Session {
             width: doc.sprite.width,
             height: doc.sprite.height,
             cels: Vec::new(),
+            slices: doc.sprite.slices.clone(),
             selection: None,
         };
         doc.sprite.width = new_width;
@@ -1488,12 +1550,26 @@ impl Session {
                         CelContent::Image(Arc::new(image))
                     }
                 };
-                Some(Cel {
-                    x,
-                    y,
-                    opacity: old.map_or(255, |old| old.opacity),
-                    content,
-                    user_data: old.map(|old| old.user_data.clone()).unwrap_or_default(),
+                Some(match old {
+                    None => Cel {
+                        x,
+                        y,
+                        ..Cel::with_content(content)
+                    },
+                    Some(old) => {
+                        let mut cel = Cel {
+                            x,
+                            y,
+                            content,
+                            ..old.clone()
+                        };
+                        // The picture starts at another place of the indexes that the file had.
+                        if let Some(indexes) = &mut cel.indexes {
+                            indexes.x += i32::from(x) - i32::from(old.x);
+                            indexes.y += i32::from(y) - i32::from(old.y);
+                        }
+                        cel
+                    }
                 })
             }
         };
@@ -1640,7 +1716,7 @@ impl Session {
         } else {
             (doc.active_layer + 1).min(count)
         };
-        doc.sprite.layers.insert(at, layer);
+        doc.sprite.insert_layer(at, layer, !top && count > 0);
         doc.uids.insert(at, uid);
         let old = doc.active_layer;
         doc.active_layer = at;
@@ -1714,6 +1790,7 @@ impl Session {
             width: doc.sprite.width,
             height: doc.sprite.height,
             cels: doc.cel_records(false),
+            slices: doc.sprite.slices.clone(),
             selection: Some(doc.selection.clone()),
         };
         for layer in &mut doc.sprite.layers {
@@ -1721,6 +1798,10 @@ impl Session {
                 cel.x = moved(cel.x, selection.x)?;
                 cel.y = moved(cel.y, selection.y)?;
             }
+        }
+        for key in doc.sprite.slices.iter_mut().flat_map(|slice| &mut slice.keys) {
+            key.x = key.x.saturating_sub(selection.x);
+            key.y = key.y.saturating_sub(selection.y);
         }
         doc.sprite.width = width;
         doc.sprite.height = height;
@@ -1759,6 +1840,7 @@ impl Session {
             width: doc.sprite.width,
             height: doc.sprite.height,
             cels: doc.cel_records(true),
+            slices: doc.sprite.slices.clone(),
             selection: Some(doc.selection.clone()),
         };
         // Make each new picture first, so that an error changes nothing but the hidden colours.
@@ -1775,7 +1857,14 @@ impl Session {
                     CelContent::Image(image) => {
                         let w = scale_x(image.width() as i32).max(1) as u32;
                         let h = scale_y(image.height() as i32).max(1) as u32;
-                        Some(resize_nearest(image, w, h).map_err(|e| format!("command.SpriteSize: {e}"))?)
+                        let indexes = cel
+                            .indexes
+                            .as_ref()
+                            .map(|old| resize_indexes(old, (image.width(), image.height()), (w, h)));
+                        Some((
+                            resize_nearest(image, w, h).map_err(|e| format!("command.SpriteSize: {e}"))?,
+                            indexes,
+                        ))
                     }
                     CelContent::Link(_) => None,
                 };
@@ -1786,9 +1875,22 @@ impl Session {
             if let Some(cel) = doc.sprite.layers[index].cels.get_mut(&frame) {
                 cel.x = x;
                 cel.y = y;
-                if let Some(image) = image {
+                if let Some((image, indexes)) = image {
                     cel.content = CelContent::Image(Arc::new(image));
+                    cel.indexes = indexes;
                 }
+            }
+        }
+        for key in doc.sprite.slices.iter_mut().flat_map(|slice| &mut slice.keys) {
+            (key.x, key.width) = scale_range(key.x, key.width, old_width, new_width);
+            (key.y, key.height) = scale_range(key.y, key.height, old_height, new_height);
+            if let Some((x, y, width, height)) = &mut key.center {
+                (*x, *width) = scale_range(*x, *width, old_width, new_width);
+                (*y, *height) = scale_range(*y, *height, old_height, new_height);
+            }
+            if let Some((x, y)) = &mut key.pivot {
+                *x = scale_range(*x, 0, old_width, new_width).0;
+                *y = scale_range(*y, 0, old_height, new_height).0;
             }
         }
         if let Some(selection) = doc.selection.take() {
@@ -1813,6 +1915,27 @@ impl Session {
         doc.sprite.height = new_height as u16;
         doc.push(Undo::Geometry(Box::new(step)), in_transaction);
         Ok(())
+    }
+
+    /// 0 is RGB, 1 is grey-scale, 2 is indexed: the numbers of `ColorMode` in a script.
+    pub fn color_mode(&self, id: u32) -> Res<u8> {
+        Ok(match self.doc(id)?.sprite.color_mode {
+            ColorMode::Rgb => 0,
+            ColorMode::Greyscale => 1,
+            ColorMode::Indexed => 2,
+        })
+    }
+
+    /// The next save of the active sprite is an RGB file. Returns false when it is an RGB sprite already.
+    pub fn to_rgb(&mut self) -> Res<bool> {
+        let in_transaction = self.tx_depth > 0;
+        let doc = self.active_mut("command.ChangePixelFormat")?;
+        if doc.sprite.color_mode == ColorMode::Rgb {
+            return Ok(false);
+        }
+        let old = std::mem::replace(&mut doc.sprite.color_mode, ColorMode::Rgb);
+        doc.push(Undo::ColorMode(old), in_transaction);
+        Ok(true)
     }
 
     /// Puts the last step back. Returns false when there is no step.
@@ -1892,6 +2015,7 @@ impl Session {
         let mut flat = Vec::new();
         // The files to write: a path and its bytes.
         let mut files: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+        let mut new_colors = Vec::new();
         match extension.as_str() {
             "png" => {
                 let names = if frames == 1 {
@@ -1913,8 +2037,9 @@ impl Session {
                 }
             }
             "ase" | "aseprite" => {
-                let bytes = ase::write_ase(&doc.sprite).map_err(|e| format!("{call}: {e}"))?;
-                files.push((full.clone(), bytes));
+                let file = ase::write_ase_file(&doc.sprite).map_err(|e| format!("{call}: {e}"))?;
+                files.push((full.clone(), file.data));
+                new_colors = file.new_colors;
                 for frame in 0..frames.min(MAX_VIEW_FRAMES) {
                     flat.push(flatten_file(&doc.sprite, frame as u16).map_err(|e| format!("{call}: {e}"))?.0);
                 }
@@ -1951,12 +2076,34 @@ impl Session {
             std::fs::write(name, bytes).map_err(|e| format!("{call}: cannot write \"{}\": {}", shown(name), io_cause(&e)))?;
         }
         let first = shown(&files[0].0);
+        if !new_colors.is_empty() {
+            let doc = self.doc(id)?;
+            let old_count = doc.sprite.palette.len();
+            let transparent = usize::from(doc.sprite.transparent_index);
+            let list: Vec<String> = (old_count..)
+                .zip(&new_colors)
+                .filter(|&(index, _)| index != transparent)
+                .map(|(index, &color)| format!("{} at index {index}", ase::color_text(color)))
+                .collect();
+            let count = list.len();
+            let more = if count > MAX_LISTED_COLORS {
+                format!(" and {} more", count - MAX_LISTED_COLORS)
+            } else {
+                String::new()
+            };
+            self.notes.push(format!(
+                "{first}: the palette has {count} new colour{}: {}{more}.",
+                if count == 1 { "" } else { "s" },
+                list[..count.min(MAX_LISTED_COLORS)].join(", ")
+            ));
+        }
         let written: Vec<String> = files.iter().map(|(name, _)| shown(name)).collect();
         if !copy {
             // The sprite now belongs to this file. For a sequence, that is its first file, as in LibreSprite.
             let doc = self.doc_mut(id)?;
             doc.filename = first;
             doc.has_file = true;
+            doc.sprite.palette.extend(new_colors);
         }
         self.remember(written, flat, frames, layers, earlier);
         Ok(())

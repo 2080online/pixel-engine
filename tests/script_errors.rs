@@ -74,7 +74,7 @@ fn a_name_that_does_not_exist_is_an_error_on_each_object() {
         ("app.nope = 1;", "app has no property \"nope\""),
         (
             "command.Redo();",
-            "command has no property \"Redo\". It has: NewFile, NewLayer, NewFrame, CropSprite, SpriteSize, Undo. The other commands of LibreSprite are not in the engine.",
+            "command has no property \"Redo\". It has: NewFile, NewLayer, NewFrame, CropSprite, SpriteSize, ChangePixelFormat, Undo. The other commands of LibreSprite are not in the engine.",
         ),
         (
             "fs.readFil('/x');",
@@ -133,7 +133,7 @@ fn a_name_of_libresprite_that_the_engine_does_not_have_says_why() {
         ),
         (
             "app.activeSprite.palette;",
-            "Sprite.palette is not in the engine: the engine has RGB sprites only.",
+            "Sprite.palette is not in the engine: draw with rgba colours. A save to an indexed file finds the index of each colour, and adds a new colour to the palette.",
         ),
         (
             "tools.curve({});",
@@ -154,7 +154,7 @@ fn a_name_of_libresprite_that_the_engine_does_not_have_says_why() {
         ),
         (
             "app.pixelColor.graya(1, 2);",
-            "pixelColor.graya is not in the engine: the engine has RGB sprites only.",
+            "pixelColor.graya is not in the engine: a colour is red, green, blue and alpha in each sprite, a grey-scale one too. Use rgba(v, v, v, alpha).",
         ),
         (
             "fs.getCurrentPath();",
@@ -162,7 +162,15 @@ fn a_name_of_libresprite_that_the_engine_does_not_have_says_why() {
         ),
         (
             "command.NewFile({width: 4, height: 4, 'color-mode': 'indexed'});",
-            "the color-mode \"indexed\" is not in the engine. The engine has RGB sprites only.",
+            "the color-mode \"indexed\" is not in the engine. A new sprite is RGB.",
+        ),
+        (
+            "command.NewFile({width: 4, height: 4}); command.ChangePixelFormat({format: 'indexed'});",
+            "command.ChangePixelFormat: the engine changes a sprite to \"rgb\" only, and the format is \"indexed\".",
+        ),
+        (
+            "command.NewFile({width: 4, height: 4}); command.ChangePixelFormat();",
+            "command.ChangePixelFormat: the format must be 'rgb', and it is undefined.",
         ),
         (
             "command.SpriteSize({width: 8, 'resize-method': 'bilinear'});",

@@ -8,6 +8,7 @@ use crate::image::Image;
 use crate::paths::shown;
 use crate::png_io::write_png;
 use crate::script::session::{MAX_VIEW_FRAMES, Saved, read_sprite_file};
+use crate::sprite::ColorMode;
 use crate::view::{MAX_SCALE, MAX_SIDE, auto_scale, enlarge};
 
 /// One run shows this number of saved sprites at most: the last ones.
@@ -260,7 +261,12 @@ pub fn view_file(path: &Path, frame: Option<i64>, scale: Option<i64>) -> Result<
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut lines = vec![
         format!(
-            "{name}: {width}x{height} pixels, rgb, {}, {}.",
+            "{name}: {width}x{height} pixels, {}, {}, {}.",
+            match sprite.color_mode {
+                ColorMode::Rgb => "rgb",
+                ColorMode::Greyscale => "grey-scale",
+                ColorMode::Indexed => "indexed",
+            },
             plural(sprite.layers.len(), "layer"),
             plural(frames, "frame")
         ),

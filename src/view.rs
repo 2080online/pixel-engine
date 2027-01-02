@@ -153,6 +153,8 @@ pub fn grid_text(sprite: &Sprite, area: &GridArea) -> std::result::Result<String
             };
             let mut one = sprite.clone();
             one.layers = vec![layer.clone()];
+            one.layers[0].group = None;
+            one.groups.clear();
             one.layers[0].set_visible(true);
             one.layers[0].opacity = 255;
             for cel in one.layers[0].cels.values_mut() {

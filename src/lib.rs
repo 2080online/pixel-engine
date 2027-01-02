@@ -28,4 +28,4 @@ pub mod view;
 
 pub use error::{Error, Result};
 pub use image::{Image, Rgba};
-pub use sprite::{AniDir, Cel, CelContent, Frame, Layer, Sprite, Tag, UserData};
+pub use sprite::{AniDir, Cel, CelContent, ColorMode, Frame, Layer, Sprite, Tag, UserData};

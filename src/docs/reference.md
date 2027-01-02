@@ -14,7 +14,8 @@
 
 - `width`, `height`: the size in pixels. A write changes the canvas only: the images stay as they are.
 - `filename`: the path of the file, or a name such as `Sprite-0001` for a new sprite. Read-only.
-- `layerCount`, `totalFrames`: numbers. `colorMode`: always `ColorMode.RGB`. Read-only.
+- `layerCount`, `totalFrames`: numbers. `colorMode`: `ColorMode.RGB`, or `ColorMode.INDEXED` or `ColorMode.GRAYSCALE` for an `.ase` file of that type. Read-only. The images are RGBA in each mode.
+- An indexed sprite: a save finds the palette index of each colour. A colour that is not in the palette goes at its end, and the result names it. Error: the palette has 256 colours and the sprite has one more. A grey-scale sprite: a colour that is not a grey is an error.
 - `layers`: an array of each Layer, the bottom layer first. `frames`: an array of `{number, duration}` (milliseconds). Read-only.
 - `layer(i)`: the Layer at number `i` from 0 (0 is the bottom layer), or `null`.
 - `selection`: the Selection of the sprite.
@@ -68,6 +69,7 @@ Each command takes one object with named values and returns 1, or 0 when it did 
 - `command.NewFrame()`: adds a frame after the active frame with a copy of each image of the active frame. The new frame becomes the active frame.
 - `command.CropSprite()`: makes the sprite as large as the selection. Returns 0 when nothing is selected.
 - `command.SpriteSize({width, height})`: changes the size of the sprite and of each image, with the nearest neighbour. A side that is left out stays.
+- `command.ChangePixelFormat({format: 'rgb'})`: the next save of an indexed or grey-scale sprite is an RGB file. Returns 0 when the sprite is RGB. There is no change to another format.
 - `command.Undo()`: puts the last step back. A pixel write, a tool call, a new layer, a new frame, a new cel and a selection are each one step. Returns 0 when there is no step.
 
 # fs

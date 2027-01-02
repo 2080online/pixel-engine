@@ -11,8 +11,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use pixel_engine::paths::shown;
-use pixel_engine::sprite::{LAYER_EDITABLE, LAYER_VISIBLE};
-use pixel_engine::{AniDir, Cel, CelContent, Frame, Image, Layer, Sprite, Tag, UserData};
+use pixel_engine::sprite::{FrameChunk, Group, LAYER_EDITABLE, LAYER_VISIBLE, RawChunk, Slice, SliceKey};
+use pixel_engine::{AniDir, Cel, CelContent, ColorMode, Frame, Image, Layer, Sprite, Tag, UserData};
 
 pub struct Rng(u32);
 
@@ -80,6 +80,7 @@ pub fn random_sprite(seed: u32) -> Sprite {
             layer.user_data = UserData {
                 text: format!("note {number}"),
                 color: [rng.below(256) as u8, 9, 200, 255],
+                ..UserData::default()
             };
         }
         for frame in 0..frames {
@@ -102,8 +103,7 @@ pub fn random_sprite(seed: u32) -> Sprite {
                         x: other.x,
                         y: other.y,
                         opacity: other.opacity,
-                        content: CelContent::Link(target),
-                        user_data: UserData::default(),
+                        ..Cel::with_content(CelContent::Link(target))
                     },
                 );
                 continue;
@@ -119,7 +119,7 @@ pub fn random_sprite(seed: u32) -> Sprite {
             if rng.chance(15) {
                 cel.user_data = UserData {
                     text: "cel note".into(),
-                    color: [0, 0, 0, 0],
+                    ..UserData::default()
                 };
             }
             layer.cels.insert(frame, cel);
@@ -135,8 +135,103 @@ pub fn random_sprite(seed: u32) -> Sprite {
             from,
             to,
             direction,
+            repeat: 0,
             color: [rng.below(256) as u8, 1, 2],
+            user_data: UserData::default(),
         });
+    }
+    sprite.validate().unwrap();
+    sprite
+}
+
+/// A random sprite with the things that Aseprite has and LibreSprite does not: a colour mode, groups, slices, cels
+/// with a z-index, and chunks that the engine keeps and does not read.
+pub fn random_aseprite(seed: u32) -> Sprite {
+    let mut sprite = random_sprite(seed);
+    let mut rng = Rng::new(seed.wrapping_mul(31) + 5);
+    let note = |text: &str| UserData {
+        text: text.into(),
+        color: [1, 2, 3, 255],
+        properties: vec![8, 0, 0, 0, 0, 0, 0, 0],
+    };
+    sprite.color_mode = [ColorMode::Rgb, ColorMode::Greyscale, ColorMode::Indexed][(seed % 3) as usize];
+    if sprite.color_mode != ColorMode::Rgb {
+        // Few colours and only greys, so that each mode can hold them.
+        for cel in sprite.layers.iter_mut().flat_map(|layer| layer.cels.values_mut()) {
+            if let CelContent::Image(image) = &mut cel.content {
+                for pixel in Arc::make_mut(image).data_mut().as_chunks_mut::<4>().0 {
+                    let v = pixel[0] & 0xF0;
+                    *pixel = if pixel[3] == 0 { [0; 4] } else { [v, v, v, 255] };
+                }
+            }
+        }
+        sprite.palette.truncate(200);
+        sprite.transparent_index = rng.below(210) as u8;
+    }
+    // Groups around the layers from `first` on: one around them all, and one inside it that can be empty.
+    if rng.chance(70) {
+        let first = rng.below(sprite.layers.len() as u32) as usize;
+        let inner = first + rng.below((sprite.layers.len() - first + 1) as u32) as usize;
+        for (name, parent, at) in [("outer", None, first), ("inner", Some(0), inner)] {
+            sprite.groups.push(Group {
+                name: name.into(),
+                flags: if rng.chance(80) { LAYER_VISIBLE } else { 0 },
+                blend_mode: 0,
+                opacity: 255,
+                parent,
+                at,
+                user_data: note(name),
+                uuid: None,
+                chunks: Vec::new(),
+            });
+        }
+        for (number, layer) in sprite.layers.iter_mut().enumerate().skip(first) {
+            layer.group = Some(usize::from(number >= inner));
+        }
+        for number in first..sprite.layers.len() {
+            let prefix = sprite.group_prefix(sprite.layers[number].group);
+            sprite.layers[number].name.insert_str(0, &prefix);
+        }
+    }
+    for cel in sprite.layers.iter_mut().flat_map(|layer| layer.cels.values_mut()) {
+        if rng.chance(20) {
+            cel.z_index = rng.between(-3, 3) as i16;
+        }
+        if rng.chance(20) {
+            cel.chunks.push(RawChunk {
+                kind: 0x2099,
+                data: vec![1, 2, 3],
+            });
+        }
+    }
+    for number in 0..rng.below(3) {
+        sprite.slices.push(Slice {
+            name: format!("slice {number}"),
+            flags: 3,
+            keys: vec![SliceKey {
+                frame: 0,
+                x: rng.between(-5, 20),
+                y: rng.between(-5, 20),
+                width: rng.below(20),
+                height: rng.below(20),
+                center: Some((1, 1, 2, 2)),
+                pivot: Some((rng.between(-5, 5), 0)),
+            }],
+            user_data: note("slice"),
+        });
+    }
+    for tag in &mut sprite.tags {
+        tag.repeat = rng.below(4) as u16;
+        tag.user_data = note("tag");
+    }
+    if rng.chance(50) {
+        sprite.user_data = note("sprite");
+        sprite.palette_names.insert(0, "first".into());
+        sprite.ratio_and_grid = [2, 1, 0, 0, 0, 0, 16, 0, 16, 0];
+        for (frame, kind, first) in [(0, 0x2007, true), (0, 0x2023, false)] {
+            let chunk = RawChunk { kind, data: vec![0; 16] };
+            sprite.chunks.push(FrameChunk { frame, first, chunk });
+        }
     }
     sprite.validate().unwrap();
     sprite
@@ -219,6 +314,24 @@ pub fn run_script(binary: &Path, folder: &Path, script: &str) -> Vec<String> {
         .collect();
     assert_eq!(lines.pop().as_deref(), Some("END"), "the LibreSprite script did not end:\n{text}");
     lines
+}
+
+/// Opens a file with the LibreSprite command line and saves it under each of the names in `to`.
+pub fn convert(binary: &Path, folder: &Path, from: &str, to: &[&str]) {
+    let home = folder.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut command = Command::new(binary);
+    command.arg("--batch").arg(folder.join(from));
+    for name in to {
+        command.arg("--save-as").arg(folder.join(name));
+    }
+    let output = command
+        .current_dir(folder)
+        .env("HOME", &home)
+        .env("CFFIXED_USER_HOME", &home)
+        .output()
+        .expect("LibreSprite did not start");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
 }
 
 pub fn js(path: &Path) -> String {

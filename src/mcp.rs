@@ -34,7 +34,7 @@ const INSTRUCTIONS: &str = "A 2D pixel art engine. `run_script` runs a JavaScrip
 
 const RUN_SCRIPT: &str = "Run a JavaScript script that makes or changes pixel art. Returns what the script printed, then a picture of each sprite that the script saved (made larger, with a grey checker pattern for transparent pixels).
 
-Each call is a new run: no sprite is open at the start. Give each path in full. The files are PNG and .ase (layers and frames). All sprites are RGB with alpha.
+Each call is a new run: no sprite is open at the start. Give each path in full. The files are PNG and .ase (layers and frames). Each colour is RGBA, in an indexed or grey-scale .ase file too, and a save keeps the mode of that file.
 
 The core calls:
 - `const sprite = app.open(path)` opens a file. `const sprite = command.NewFile({width: 16, height: 16})` makes a sprite; `app.activeSprite` is that sprite too.
